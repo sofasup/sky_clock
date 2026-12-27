@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Astronomical Prayer Clock</title>
+    <link
+      rel="stylesheet"
+      href="https://jsdelivr.net"
+    />
+    <style>
+      body {
+        margin: 0;
+        background-color: #0b0f19;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="https://jsdelivr.net"></script>
+    <script>
+      stlite.mount(
+        {
+          requirements: ["matplotlib", "numpy", "astral", "tzdata"],
+          entrypoint: "app.py",
+          files: {
+            "app.py": `
+import asyncio
+import datetime
+import json
+import math
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+import numpy as np
+import streamlit as st
+from astral import LocationInfo
+from astral.sun import sun, dawn, dusk, elevation
+from astral.moon import moonrise, moonset, phase as astral_moon_phase
+from pyodide.http import pyfetch
+
+st.set_page_config(page_title="Astronomical Prayer Clock", page_icon="🌙", layout="centered")
+
+st.markdown("""
+    <style>
+    .stApp { background-color: #0b0f19; color: white; }
+    header, footer { visibility: hidden; }
+    </style>
+""", unsafe_allow_html=True)
+
+PRESET_CITIES = {
+    "Richardson, TX": ("Richardson, TX", 32.9483, -96.7299, "America/Chicago"),
+    "Mecca, Saudi Arabia": ("Mecca", 21.4225, 39.8262, "Asia/Riyadh"),
+    "Medina, Saudi Arabia": ("Medina", 24.4672, 39.6024, "Asia/Riyadh"),
+    "Cairo, Egypt": ("Cairo", 30.0444, 31.2357, "Africa/Cairo"),
+    "Istanbul, Turkey": ("Istanbul", 41.0082, 28.9784, "Europe/Istanbul"),
+    "London, UK": ("London", 51.5072, -0.1276, "Europe/London"),
+    "New York, NY": ("New York", 40.7128, -74.0060, "America/New_York"),
+    "Tokyo, Japan": ("Tokyo", 35.6762, 139.6503, "Asia/Tokyo"),
+}
+
+async def browser_geocode(city_query):
+    """Uses browser fetch via Pyodide to resolve any city name to coordinates & timezone."""
+    key = city_query.strip()
+    for preset_name, vals in PRESET_CITIES.items():
+        if key.lower() == preset_name.lower() or key.lower() == vals[0].lower():
+            return vals
+
+    url = f"https://openstreetmap.org{quote(key)}&format=json&limit=1"
+    resp = await pyfetch(url, headers={"Accept": "application/json"})
+    data = await resp.json()
+    if not data:
+        raise ValueError(f"Location not found: '{city_query}'")
+
+    lat = float(data[0]["lat"])
+    lon = float(data[0]["lon"])
+    short_name = data[0]["display_name"].split(",")[0]
+
+    # Resolve IANA timezone using free TimeAPI browser endpoint
+    tz_url = f"https://timeapi.io{lat}&longitude={lon}"
+    tz_resp = await pyfetch(tz_url, headers={"Accept": "application/json"})
+    tz_data = await tz_resp.json()
+    tz_name = tz_data.get("timeZone", "UTC")
+    return short_name, lat, lon, tz_name
+
+def get_prayer_and_astro_times(date_obj, lat, lon, tz_name):
+    """Pure-Python calculation of prayer times, lunar visibility, and moon phase."""
+    loc = LocationInfo("Custom", "Region", tz_name, lat, lon)
+    tz = ZoneInfo(tz_name)
+
+    s = sun(loc.observer, date=date_obj, tzinfo=tz)
+    fajr = dawn(loc.observer, date=date_obj, depression=15.0, tzinfo=tz)
+    isha = dusk(loc.observer, date=date_obj, depression=15.0, tzinfo=tz)
+
+    sunrise = s["sunrise"]
+    dhuhr = s["noon"]
+    maghrib = s["sunset"]
+
+    # Calculate Shafi'i Asr (shadow length = 1x object height + noon shadow)
+    noon_alt_deg = elevation(loc.observer, dhuhr)
+    noon_alt_rad = math.radians(max(noon_alt_deg, 1.0))
+    asr_alt_deg = math.degrees(math.atan(1.0 / (1.0 + 1.0 / math.tan(noon_alt_rad))))
+
+    asr = dhuhr
+    for minutes in range(1, 360):
+        test_time = dhuhr + datetime.timedelta(minutes=minutes)
+        if elevation(loc.observer, test_time) <= asr_alt_deg:
+            asr = test_time
+            break
+
+    # Lunar rise, set, transit & illumination via pure-Python astral
+    try:
+        m_rise = moonrise(loc.observer, date=date_obj, tzinfo=tz)
+    except Exception:
+        m_rise = None
+
+    try:
+        m_set = moonset(loc.observer, date=date_obj, tzinfo=tz)
+        if m_rise and m_set and m_set < m_rise:
+            m_set = moonset(loc.observer, date=date_obj + datetime.timedelta(days=1), tzinfo=tz)
+    except Exception:
+        m_set = None
+
+    if m_rise and m_set:
+        m_transit = m_rise + (m_set - m_rise) / 2
+    else:
+        m_transit = None
+
+    # astral.moon.phase returns 0..27.99 (0=New, 14=Full)
+    lunar_age = astral_moon_phase(date_obj)
+    cycle = 29.530588853
+    phase_angle = (lunar_age / cycle) * 2 * math.pi
+    illumination = 0.5 * (1.0 - math.cos(phase_angle))
+    is_waxing = lunar_age < (cycle / 2.0)
+
+    return {
+        "fajr": fajr, "sunrise": sunrise, "dhuhr": dhuhr,
+        "asr": asr, "maghrib": maghrib, "isha": isha,
+        "moon_rise": m_rise, "moon_set": m_set,
+        "moon_transit": m_transit, "moon_illum": illumination,
+        "is_waxing": is_waxing,
+    }
+
+def time_to_angle(dt):
+    hours = dt.hour + dt.minute / 60.0 + dt.second / 3600.0
+    deg = 90.0 - ((hours - 12.0) / 24.0) * 360.0
+    return np.radians(deg)
+
+def draw_moon_phase(ax, x, y, radius, illumination, is_waxing):
+    dark_moon = patches.Circle((x, y), radius, facecolor="#1a1a2e", edgecolor="#e2e8f0", lw=1.0, zorder=10)
+    ax.add_patch(dark_moon)
+    theta = np.linspace(-np.pi / 2, np.pi / 2, 100)
+    x_outer = x + (radius if is_waxing else -radius) * np.cos(theta)
+    y_outer = y + radius * np.sin(theta)
+    k = 1.0 - 2.0 * illumination
+    x_inner = x + (radius * k if is_waxing else -radius * k) * np.cos(theta[::-1])
+    y_inner = y + radius * np.sin(theta[::-1])
+    verts = np.column_stack([np.concatenate([x_outer, x_inner]), np.concatenate([y_outer, y_inner])])
+    ax.add_patch(patches.Polygon(verts, closed=True, facecolor="#f5f3ce", edgecolor="none", zorder=11))
+
+def build_clock_figure(city_name, target_date, current_time, lat, lon, tz_name):
+    fig, ax = plt.subplots(figsize=(8, 8), facecolor="#0b0f19")
+    ax.set_facecolor("#0b0f19")
+    ax.set_xlim(-1.34, 1.34)
+    ax.set_ylim(-1.34, 1.34)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    data = get_prayer_and_astro_times(target_date, lat, lon, tz_name)
+    ax.add_patch(patches.Circle((0, 0), 1.0, facecolor="#111827", edgecolor="#4b5563", linewidth=2, zorder=1))
+
+    def add_time_wedge(t_start, t_end, color, label):
+        a_start = np.degrees(time_to_angle(t_start))
+        a_end = np.degrees(time_to_angle(t_end))
+        if a_end > a_start:
+            a_end -= 360
+        ax.add_patch(patches.Wedge((0, 0), 1.0, a_end, a_start, facecolor=color, alpha=0.88, zorder=2))
+        rad = np.radians(a_start)
+        time_str = t_start.strftime("%I:%M %p").lstrip("0")
+        ax.text(1.13 * np.cos(rad), 1.13 * np.sin(rad), f"{label}\\n{time_str}",
+                color="white", fontsize=8.5, ha="center", va="center", fontweight="bold")
+
+    add_time_wedge(data["fajr"], data["sunrise"], "#87CEFA", "Fajr")
+    add_time_wedge(data["sunrise"], data["dhuhr"], "#FFFACD", "Sunrise")
+    add_time_wedge(data["dhuhr"], data["asr"], "#FFD700", "Dhuhr")
+    add_time_wedge(data["asr"], data["maghrib"], "#FFB347", "Asr")
+    add_time_wedge(data["maghrib"], data["isha"], "#1E3A8A", "Maghrib")
+
+    isha_rad = time_to_angle(data["isha"])
+    isha_str = data["isha"].strftime("%I:%M %p").lstrip("0")
+    ax.text(1.13 * np.cos(isha_rad), 1.13 * np.sin(isha_rad), f"Isha\\n{isha_str}",
+            color="white", fontsize=8.5, ha="center", va="center", fontweight="bold")
+
+    moon_orbit_r = 0.46
+    if data["moon_rise"] and data["moon_set"]:
+        m_rise_deg = np.degrees(time_to_angle(data["moon_rise"]))
+        m_set_deg = np.degrees(time_to_angle(data["moon_set"]))
+        if m_set_deg > m_rise_deg:
+            m_set_deg -= 360
+        ax.add_patch(patches.Arc((0, 0), moon_orbit_r * 2, moon_orbit_r * 2, angle=0,
+                                 theta1=m_set_deg, theta2=m_rise_deg,
+                                 color="#cbd5e1", linewidth=2.0, linestyle="--", zorder=5))
+
+    if data["moon_transit"]:
+        transit_rad = time_to_angle(data["moon_transit"])
+        draw_moon_phase(ax, moon_orbit_r * np.cos(transit_rad), moon_orbit_r * np.sin(transit_rad),
+                        radius=0.055, illumination=data["moon_illum"], is_waxing=data["is_waxing"])
+
+    ax.add_patch(patches.Circle((0, 0), 1.0, facecolor="none", edgecolor="#e5e7eb", linewidth=1.8, zorder=6))
+    for hour in range(24):
+        deg = 90.0 - ((hour - 12.0) / 24.0) * 360.0
+        rad = np.radians(deg)
+        is_major = (hour % 3 == 0)
+        inner_r = 0.945 if is_major else 0.965
+        lw = 1.8 if is_major else 1.1
+        ax.plot([inner_r * np.cos(rad), 1.0 * np.cos(rad)], [inner_r * np.sin(rad), 1.0 * np.sin(rad)],
+                color="#0f172a", lw=lw + 1.2, zorder=6)
+        ax.plot([inner_r * np.cos(rad), 1.0 * np.cos(rad)], [inner_r * np.sin(rad), 1.0 * np.sin(rad)],
+                color="#f8fafc", lw=lw, zorder=7)
+
+    is_sun_visible = data["fajr"] <= current_time <= data["isha"]
+    sun_orbit_r = 0.85
+    hand_length = sun_orbit_r if is_sun_visible else 0.94
+    sun_rad = time_to_angle(current_time)
+    ax.plot([0, hand_length * np.cos(sun_rad)], [0, hand_length * np.sin(sun_rad)],
+            color="#d97706", linewidth=2.5, zorder=8)
+
+    if is_sun_visible:
+        sx, sy = sun_orbit_r * np.cos(sun_rad), sun_orbit_r * np.sin(sun_rad)
+        ax.add_patch(patches.Circle((sx, sy), 0.095, facecolor="#fde047", alpha=0.35, edgecolor="none", zorder=8))
+        ax.add_patch(patches.Circle((sx, sy), 0.072, facecolor="#f59e0b", edgecolor="#b45309", linewidth=1.5, zorder=9))
+
+    ax.add_patch(patches.Circle((0, 0), 0.042, facecolor="#2563eb", edgecolor="#bfdbfe", linewidth=1.2, zorder=12))
+    ax.add_patch(patches.Ellipse((-0.012, 0.008), 0.032, 0.02, angle=25, facecolor="#16a34a", zorder=13))
+    ax.add_patch(patches.Ellipse((0.015, -0.012), 0.028, 0.016, angle=-15, facecolor="#16a34a", zorder=13))
+
+    now_str = current_time.strftime("%I:%M %p").lstrip("0")
+    ax.set_title(
+        f"Astronomical Prayer Clock — {city_name}\\n"
+        f"{target_date.strftime('%B %d, %Y')} | Local Time: {now_str} | Moon Illumination: {data['moon_illum']*100:.0f}%",
+        color="white", fontsize=11, pad=10
+    )
+    return fig
+
+# --- Top Location Bar ---
+col1, col2 = st.columns([3, 1])
+with col1:
+    city_input = st.text_input("Location", value="Richardson, TX", placeholder="Type any city (e.g. Mecca, London, Tokyo)...")
+with col2:
+    st.write("")
+    st.write("")
+    refresh_btn = st.button("Refresh Time")
+
+try:
+    city_name, lat, lon, tz_name = asyncio.run(browser_geocode(city_input))
+except Exception as e:
+    st.error(str(e))
+    st.stop()
+
+city_now = datetime.datetime.now(ZoneInfo(tz_name))
+fig = build_clock_figure(city_name, city_now.date(), city_now, lat, lon, tz_name)
+st.pyplot(fig)
+plt.close(fig)
+            `,
+          },
+        },
+        document.getElementById("root")
+      );
+    </script>
+  </body>
+</html>
