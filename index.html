@@ -497,14 +497,17 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = isDaylight ? "rgba(255, 255, 255, 0.88)" : "rgba(11, 15, 25, 0.92)";
-      ctx.strokeText(text, 0, 0);
+      // Soft shadow halo instead of sharp miter strokeText (eliminates spiky "arrows")
+      ctx.shadowColor = isDaylight ? "rgba(255, 255, 255, 0.95)" : "rgba(11, 15, 25, 0.95)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
 
-      ctx.fillStyle = isDaylight ? "#0f172a" : "#e2e8f0";
+      ctx.fillStyle = isDaylight ? "#0f172a" : "#f8fafc";
       ctx.fillText(text, 0, 0);
       ctx.restore();
     }
+
 
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
       ctx.save();
