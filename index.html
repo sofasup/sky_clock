@@ -22,13 +22,15 @@
     }
     .top-bar {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       width: 100%;
-      max-width: 520px;
+      max-width: 660px;
       margin-bottom: 8px;
     }
     .top-bar input {
-      flex: 1;
+      flex: 2;
+      min-width: 180px;
       padding: 10px 14px;
       border-radius: 8px;
       border: 1px solid #374151;
@@ -38,6 +40,21 @@
       outline: none;
     }
     .top-bar input:focus {
+      border-color: #fbbf24;
+    }
+    .top-bar select {
+      flex: 1.4;
+      min-width: 170px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background-color: #1f2937;
+      color: #e2e8f0;
+      font-size: 14px;
+      outline: none;
+      cursor: pointer;
+    }
+    .top-bar select:focus {
       border-color: #fbbf24;
     }
     .top-bar button {
@@ -85,6 +102,10 @@
 <body>
   <div class="top-bar">
     <input id="cityInput" type="text" value="Richardson, TX" placeholder="Enter city (e.g., Mecca, London, Tokyo)..." />
+    <select id="tickModeSelect" title="Perimeter Tick Mode">
+      <option value="standard">Ticks: Standard 24h</option>
+      <option value="seasonal">Ticks: 1/12 Day & Night</option>
+    </select>
     <button id="searchBtn">Update</button>
   </div>
   <div id="status" class="status"></div>
@@ -96,16 +117,15 @@
 
   <script>
     // =========================================================================
-    // Self-Contained Astronomical Solar & Lunar Engine (Zero External Scripts)
+    // Self-Contained Astronomical Solar & Lunar Engine
     // =========================================================================
     const Astro = (() => {
       const PI = Math.PI;
       const rad = PI / 180;
-      const deg = 180 / PI;
       const dayMs = 86400000;
       const J1970 = 2440588;
       const J2000 = 2451545;
-      const e = rad * 23.4397; // Obliquity of the Earth
+      const e = rad * 23.4397;
 
       const toJulian = (date) => date.valueOf() / dayMs - 0.5 + J1970;
       const fromJulian = (j) => new Date((j + 0.5 - J1970) * dayMs);
@@ -403,6 +423,27 @@
       return new Date(solarNoon.getTime() + 180 * 60000);
     }
 
+    function drawTickMark(ctx, cx, cy, R, angle, isMajor, strokeColor = "#f8fafc") {
+      const innerR = R * (isMajor ? 0.942 : 0.964);
+      const lw = isMajor ? 2.6 : 1.5;
+
+      // Dark backing stroke for contrast over bright daytime wedges
+      ctx.beginPath();
+      ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
+      ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = lw + 2;
+      ctx.stroke();
+
+      // Foreground tick
+      ctx.beginPath();
+      ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
+      ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
       ctx.save();
       ctx.beginPath();
@@ -449,11 +490,14 @@
 
       const now = new Date();
       const { lat, lon, tz, name } = currentLoc;
+      const tickMode = document.getElementById("tickModeSelect").value;
       const zonedNow = getZonedParts(now, tz);
 
       // Anchor solar calculations to local midday of target city's current date
       const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
+      const nextMidday = new Date(refMidday.getTime() + 86400000);
       const times = Astro.getSunTimes(refMidday, lat, lon);
+      const nextTimes = Astro.getSunTimes(nextMidday, lat, lon);
       const asrTime = computeAsrTime(times.solarNoon, lat, lon);
 
       const moonTimes = Astro.getMoonTimes(refMidday, lat, lon);
@@ -530,32 +574,47 @@
         drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
       }
 
-      // 3. Outer Rim & High-Contrast 24-Hour Tick Marks
+      // 3. Outer Rim & Perimeter Tick Marks (Standard 24h OR Seasonal 1/12 Day & Night)
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = "#e5e7eb";
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      for (let h = 0; h < 24; h++) {
-        const angle = hoursToCanvasAngle(h);
-        const isMajor = h % 3 === 0;
-        const innerR = R * (isMajor ? 0.945 : 0.965);
-        const lw = isMajor ? 2.5 : 1.5;
+      let subtitleExtra = "";
 
-        ctx.beginPath();
-        ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
-        ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = lw + 2;
-        ctx.stroke();
+      if (tickMode === "seasonal" && times.sunrise && times.sunset && nextTimes.sunrise) {
+        const dayDurationMs = times.sunset.getTime() - times.sunrise.getTime();
+        const nightDurationMs = nextTimes.sunrise.getTime() - times.sunset.getTime();
+        const dayHourMs = dayDurationMs / 12;
+        const nightHourMs = nightDurationMs / 12;
 
-        ctx.beginPath();
-        ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
-        ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
-        ctx.strokeStyle = "#f8fafc";
-        ctx.lineWidth = lw;
-        ctx.stroke();
+        // 12 equal daytime divisions (Sunrise -> Sunset) in warm gold ticks
+        for (let i = 0; i < 12; i++) {
+          const tickTime = new Date(times.sunrise.getTime() + i * dayHourMs);
+          const angle = dateToCanvasAngle(tickTime, tz);
+          const isMajor = i % 3 === 0; // Sunrise (0), Mid-morning (3), Solar Noon (6), Mid-afternoon (9)
+          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#fde047");
+        }
+
+        // 12 equal nighttime divisions (Sunset -> Next Sunrise) in cool ice-blue ticks
+        for (let i = 0; i < 12; i++) {
+          const tickTime = new Date(times.sunset.getTime() + i * nightHourMs);
+          const angle = dateToCanvasAngle(tickTime, tz);
+          const isMajor = i % 3 === 0; // Sunset (0), 1st quarter (3), Midnight (6), 3rd quarter (9)
+          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#93c5fd");
+        }
+
+        const dayMins = Math.round(dayHourMs / 60000);
+        const nightMins = Math.round(nightHourMs / 60000);
+        subtitleExtra = ` | Day 1/12th: ${dayMins}m, Night 1/12th: ${nightMins}m`;
+      } else {
+        // Standard 24-hour clock ticks
+        for (let h = 0; h < 24; h++) {
+          const angle = hoursToCanvasAngle(h);
+          const isMajor = h % 3 === 0;
+          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#f8fafc");
+        }
       }
 
       // 4. Sun Hand (always shown) & Sun Icon (only between Fajr and Isha)
@@ -610,7 +669,7 @@
       // Update Header Info
       document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}`;
       document.getElementById("titleSub").textContent =
-        `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%`;
+        `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%${subtitleExtra}`;
     }
 
     document.getElementById("searchBtn").addEventListener("click", () => {
@@ -619,6 +678,7 @@
     document.getElementById("cityInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter") lookupCity(e.target.value);
     });
+    document.getElementById("tickModeSelect").addEventListener("change", drawClock);
 
     // Draw immediately & refresh every 15 seconds
     drawClock();
