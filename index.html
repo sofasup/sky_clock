@@ -25,7 +25,7 @@
       flex-wrap: wrap;
       gap: 8px;
       width: 100%;
-      max-width: 680px;
+      max-width: 720px;
       margin-bottom: 8px;
     }
     .top-bar input {
@@ -43,8 +43,8 @@
       border-color: #fbbf24;
     }
     .top-bar select {
-      flex: 1.5;
-      min-width: 180px;
+      flex: 1.7;
+      min-width: 210px;
       padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid #374151;
@@ -105,7 +105,9 @@
     <input id="cityInput" type="text" value="Richardson, TX" placeholder="Enter city (e.g., Mecca, London, Tokyo)..." />
     <select id="tickModeSelect" title="Perimeter Tick Mode">
       <option value="standard">Ticks: Standard 24h</option>
-      <option value="seasonal" selected>Ticks: 1/12 Day & Night (Arabic)</option>
+      <option value="seasonal_plain">Ticks: 1/12 Day & Night</option>
+      <option value="seasonal_arabic" selected>Ticks: 1/12 Day & Night (Arabic)</option>
+      <option value="seasonal_time">Ticks: 1/12 Day & Night (AM/PM)</option>
     </select>
     <button id="searchBtn">Update</button>
   </div>
@@ -475,29 +477,28 @@
       ctx.stroke();
     }
 
-    // Draws an Arabic label radially inside the midpoint of a 1/12th sector
-    function drawRadialArabicLabel(ctx, cx, cy, R, midAngle, text, isDaylight) {
-      const labelRadius = R * 0.87;
-      const lx = cx + labelRadius * Math.cos(midAngle);
-      const ly = cy + labelRadius * Math.sin(midAngle);
+    // Draws a radial label inside the dial (either Arabic sector name or AM/PM tick timestamp)
+    function drawRadialDialLabel(ctx, cx, cy, R, angle, text, isDaylight, fontSpec) {
+      const labelRadius = R * 0.855;
+      const lx = cx + labelRadius * Math.cos(angle);
+      const ly = cy + labelRadius * Math.sin(angle);
 
       ctx.save();
       ctx.translate(lx, ly);
 
-      // Keep text upright and readable from left-to-right regardless of circle side
-      let rot = midAngle;
-      if (Math.cos(midAngle) < 0) {
+      // Keep text upright and readable from left-to-right on both sides of the dial
+      let rot = angle;
+      if (Math.cos(angle) < 0) {
         rot += Math.PI;
       }
       ctx.rotate(rot);
 
-      ctx.font = "bold 13px 'Geeza Pro', 'Amiri', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif";
+      ctx.font = fontSpec;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      // Subtle halo for crisp legibility over all wedge colors & the sun track
       ctx.lineWidth = 3;
-      ctx.strokeStyle = isDaylight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 15, 25, 0.9)";
+      ctx.strokeStyle = isDaylight ? "rgba(255, 255, 255, 0.88)" : "rgba(11, 15, 25, 0.92)";
       ctx.strokeText(text, 0, 0);
 
       ctx.fillStyle = isDaylight ? "#0f172a" : "#e2e8f0";
@@ -552,6 +553,7 @@
       const now = new Date();
       const { lat, lon, tz, name } = currentLoc;
       const tickMode = document.getElementById("tickModeSelect").value;
+      const isSeasonalMode = tickMode.startsWith("seasonal_");
       const zonedNow = getZonedParts(now, tz);
 
       const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
@@ -637,7 +639,7 @@
         drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
       }
 
-      // 3. Outer Rim & Perimeter Tick Marks + Classical Arabic Names
+      // 3. Outer Rim & Perimeter Tick Marks + Optional Labels
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = "#e5e7eb";
@@ -645,8 +647,9 @@
       ctx.stroke();
 
       let subtitleExtra = "";
+      const hasInnerLabels = tickMode === "seasonal_arabic" || tickMode === "seasonal_time";
 
-      if (tickMode === "seasonal" && times.sunrise && times.sunset && nextTimes.sunrise) {
+      if (isSeasonalMode && times.sunrise && times.sunset && nextTimes.sunrise) {
         const dayStartMs = times.sunrise.getTime();
         const dayEndMs = times.sunset.getTime();
         const nextSunriseMs = nextTimes.sunrise.getTime();
@@ -654,30 +657,42 @@
         const dayHourMs = (dayEndMs - dayStartMs) / 12;
         const nightHourMs = (nextSunriseMs - dayEndMs) / 12;
 
-        // Draw 12 Daytime Divisions + Classical Arabic Names
+        const arabicFont = "bold 13px 'Geeza Pro', 'Amiri', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif";
+        const timeFont = "bold 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+
+        // Draw 12 Daytime Divisions
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayStartMs + i * dayHourMs);
-          const midTime = new Date(dayStartMs + (i + 0.5) * dayHourMs);
           const tickAngle = dateToCanvasAngle(tickTime, tz);
-          const midAngle = dateToCanvasAngle(midTime, tz);
-
           drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#fde047");
-          drawRadialArabicLabel(ctx, cx, cy, R, midAngle, DAY_HOURS_ARABIC[i].ar, true);
+
+          if (tickMode === "seasonal_arabic") {
+            const midTime = new Date(dayStartMs + (i + 0.5) * dayHourMs);
+            const midAngle = dateToCanvasAngle(midTime, tz);
+            drawRadialDialLabel(ctx, cx, cy, R, midAngle, DAY_HOURS_ARABIC[i].ar, true, arabicFont);
+          } else if (tickMode === "seasonal_time") {
+            const timeLabel = formatZonedTime(tickTime, tz);
+            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, timeLabel, true, timeFont);
+          }
         }
 
-        // Draw 12 Nighttime Divisions + Classical Arabic Names
+        // Draw 12 Nighttime Divisions
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayEndMs + i * nightHourMs);
-          const midTime = new Date(dayEndMs + (i + 0.5) * nightHourMs);
           const tickAngle = dateToCanvasAngle(tickTime, tz);
-          const midAngle = dateToCanvasAngle(midTime, tz);
-
           drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#93c5fd");
-          // First 2 night hours (Shafaq & Ghassaq) sit over Maghrib-to-Isha twilight; rest over deep night
-          drawRadialArabicLabel(ctx, cx, cy, R, midAngle, NIGHT_HOURS_ARABIC[i].ar, false);
+
+          if (tickMode === "seasonal_arabic") {
+            const midTime = new Date(dayEndMs + (i + 0.5) * nightHourMs);
+            const midAngle = dateToCanvasAngle(midTime, tz);
+            drawRadialDialLabel(ctx, cx, cy, R, midAngle, NIGHT_HOURS_ARABIC[i].ar, false, arabicFont);
+          } else if (tickMode === "seasonal_time") {
+            const timeLabel = formatZonedTime(tickTime, tz);
+            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, timeLabel, false, timeFont);
+          }
         }
 
-        // Determine which classical Arabic hour `now` falls into
+        // Determine active seasonal hour for subtitle
         const nowMs = now.getTime();
         let activeArabicHour = null;
         if (nowMs >= dayStartMs && nowMs < dayEndMs) {
@@ -694,7 +709,9 @@
 
         const dayMins = Math.round(dayHourMs / 60000);
         const nightMins = Math.round(nightHourMs / 60000);
-        const currentHourStr = activeArabicHour ? ` | Current Hour: ${activeArabicHour.ar} (${activeArabicHour.en})` : "";
+        const currentHourStr = (tickMode === "seasonal_arabic" && activeArabicHour)
+          ? ` | Current Hour: ${activeArabicHour.ar} (${activeArabicHour.en})`
+          : "";
         subtitleExtra = `<br/>Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
       } else {
         for (let h = 0; h < 24; h++) {
@@ -703,10 +720,10 @@
         }
       }
 
-      // 4. Sun Hand (always shown, pulled slightly inward to 0.74 when Arabic ring is active so it doesn't cross text)
+      // 4. Sun Hand (always shown) & Sun Icon (only between Fajr and Isha)
       const isSunVisible = times.fajr && times.isha && now >= times.fajr && now <= times.isha;
-      const sunOrbitR = tickMode === "seasonal" ? R * 0.73 : R * 0.85;
-      const handLen = isSunVisible ? sunOrbitR : (tickMode === "seasonal" ? R * 0.78 : R * 0.94);
+      const sunOrbitR = hasInnerLabels ? R * 0.72 : R * 0.85;
+      const handLen = isSunVisible ? sunOrbitR : (hasInnerLabels ? R * 0.77 : R * 0.94);
       const sunAngle = dateToCanvasAngle(now, tz);
 
       ctx.beginPath();
