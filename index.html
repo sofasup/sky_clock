@@ -25,7 +25,7 @@
       flex-wrap: wrap;
       gap: 8px;
       width: 100%;
-      max-width: 660px;
+      max-width: 680px;
       margin-bottom: 8px;
     }
     .top-bar input {
@@ -43,8 +43,8 @@
       border-color: #fbbf24;
     }
     .top-bar select {
-      flex: 1.4;
-      min-width: 170px;
+      flex: 1.5;
+      min-width: 180px;
       padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid #374151;
@@ -89,6 +89,7 @@
     .header-info p {
       font-size: 13.5px;
       color: #cbd5e1;
+      line-height: 1.45;
     }
     canvas {
       width: 100%;
@@ -104,7 +105,7 @@
     <input id="cityInput" type="text" value="Richardson, TX" placeholder="Enter city (e.g., Mecca, London, Tokyo)..." />
     <select id="tickModeSelect" title="Perimeter Tick Mode">
       <option value="standard">Ticks: Standard 24h</option>
-      <option value="seasonal">Ticks: 1/12 Day & Night</option>
+      <option value="seasonal" selected>Ticks: 1/12 Day & Night (Arabic)</option>
     </select>
     <button id="searchBtn">Update</button>
   </div>
@@ -116,6 +117,39 @@
   <canvas id="clockCanvas" width="900" height="900"></canvas>
 
   <script>
+    // =========================================================================
+    // Classical Arabic Names of the 12 Day & 12 Night Hours (Al-Tha'alibi)
+    // =========================================================================
+    const DAY_HOURS_ARABIC = [
+      { ar: "الشُّرُوق", en: "Al-Shuruq" },
+      { ar: "البُكُور", en: "Al-Bukur" },
+      { ar: "الغُدْوَة", en: "Al-Ghudwah" },
+      { ar: "الضُّحَى", en: "Al-Duha" },
+      { ar: "الهَاجِرَة", en: "Al-Hajirah" },
+      { ar: "الظَّهِيرَة", en: "Al-Dhahirah" },
+      { ar: "الرَّوَاح", en: "Al-Rawah" },
+      { ar: "العَصْر", en: "Al-'Asr" },
+      { ar: "القَصْر", en: "Al-Qasr" },
+      { ar: "الأَصِيل", en: "Al-Asil" },
+      { ar: "العَشِيّ", en: "Al-'Ashiyy" },
+      { ar: "الغُرُوب", en: "Al-Ghurub" }
+    ];
+
+    const NIGHT_HOURS_ARABIC = [
+      { ar: "الشَّفَق", en: "Al-Shafaq" },
+      { ar: "الغَسَق", en: "Al-Ghassaq" },
+      { ar: "العَتَمَة", en: "Al-'Atamah" },
+      { ar: "السُّدْفَة", en: "Al-Sudfah" },
+      { ar: "الفَحْمَة", en: "Al-Fahmah" },
+      { ar: "الزُّلَّة", en: "Al-Zullah" },
+      { ar: "الزُّلْفَة", en: "Al-Zulfah" },
+      { ar: "البُهْرَة", en: "Al-Buhrah" },
+      { ar: "السَّحَر", en: "Al-Sahar" },
+      { ar: "الفَجْر", en: "Al-Fajr" },
+      { ar: "الصُّبْح", en: "Al-Subh" },
+      { ar: "الصَّبَاح", en: "Al-Sabah" }
+    ];
+
     // =========================================================================
     // Self-Contained Astronomical Solar & Lunar Engine
     // =========================================================================
@@ -398,7 +432,6 @@
       }).format(date);
     }
 
-    // 12:00 PM at Top (-PI/2), 12:00 AM at Bottom (+PI/2), clockwise
     function hoursToCanvasAngle(hoursDecimal) {
       return -Math.PI / 2 + ((hoursDecimal - 12.0) / 24.0) * (2 * Math.PI);
     }
@@ -427,7 +460,6 @@
       const innerR = R * (isMajor ? 0.942 : 0.964);
       const lw = isMajor ? 2.6 : 1.5;
 
-      // Dark backing stroke for contrast over bright daytime wedges
       ctx.beginPath();
       ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
       ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
@@ -435,13 +467,42 @@
       ctx.lineWidth = lw + 2;
       ctx.stroke();
 
-      // Foreground tick
       ctx.beginPath();
       ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
       ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = lw;
       ctx.stroke();
+    }
+
+    // Draws an Arabic label radially inside the midpoint of a 1/12th sector
+    function drawRadialArabicLabel(ctx, cx, cy, R, midAngle, text, isDaylight) {
+      const labelRadius = R * 0.87;
+      const lx = cx + labelRadius * Math.cos(midAngle);
+      const ly = cy + labelRadius * Math.sin(midAngle);
+
+      ctx.save();
+      ctx.translate(lx, ly);
+
+      // Keep text upright and readable from left-to-right regardless of circle side
+      let rot = midAngle;
+      if (Math.cos(midAngle) < 0) {
+        rot += Math.PI;
+      }
+      ctx.rotate(rot);
+
+      ctx.font = "bold 13px 'Geeza Pro', 'Amiri', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Subtle halo for crisp legibility over all wedge colors & the sun track
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = isDaylight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 15, 25, 0.9)";
+      ctx.strokeText(text, 0, 0);
+
+      ctx.fillStyle = isDaylight ? "#0f172a" : "#e2e8f0";
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
     }
 
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
@@ -493,10 +554,12 @@
       const tickMode = document.getElementById("tickModeSelect").value;
       const zonedNow = getZonedParts(now, tz);
 
-      // Anchor solar calculations to local midday of target city's current date
       const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
+      const prevMidday = new Date(refMidday.getTime() - 86400000);
       const nextMidday = new Date(refMidday.getTime() + 86400000);
+
       const times = Astro.getSunTimes(refMidday, lat, lon);
+      const prevTimes = Astro.getSunTimes(prevMidday, lat, lon);
       const nextTimes = Astro.getSunTimes(nextMidday, lat, lon);
       const asrTime = computeAsrTime(times.solarNoon, lat, lon);
 
@@ -552,7 +615,7 @@
         ctx.fillText(formatZonedTime(times.isha, tz), lx, ly + 9);
       }
 
-      // 2. Inner Lunar Orbit & Visibility Arc (closer to Earth)
+      // 2. Inner Lunar Orbit & Visibility Arc
       const moonOrbitR = R * 0.46;
       if (moonTimes.rise && moonTimes.set) {
         const riseAngle = dateToCanvasAngle(moonTimes.rise, tz);
@@ -574,7 +637,7 @@
         drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
       }
 
-      // 3. Outer Rim & Perimeter Tick Marks (Standard 24h OR Seasonal 1/12 Day & Night)
+      // 3. Outer Rim & Perimeter Tick Marks + Classical Arabic Names
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = "#e5e7eb";
@@ -584,43 +647,66 @@
       let subtitleExtra = "";
 
       if (tickMode === "seasonal" && times.sunrise && times.sunset && nextTimes.sunrise) {
-        const dayDurationMs = times.sunset.getTime() - times.sunrise.getTime();
-        const nightDurationMs = nextTimes.sunrise.getTime() - times.sunset.getTime();
-        const dayHourMs = dayDurationMs / 12;
-        const nightHourMs = nightDurationMs / 12;
+        const dayStartMs = times.sunrise.getTime();
+        const dayEndMs = times.sunset.getTime();
+        const nextSunriseMs = nextTimes.sunrise.getTime();
 
-        // 12 equal daytime divisions (Sunrise -> Sunset) in warm gold ticks
+        const dayHourMs = (dayEndMs - dayStartMs) / 12;
+        const nightHourMs = (nextSunriseMs - dayEndMs) / 12;
+
+        // Draw 12 Daytime Divisions + Classical Arabic Names
         for (let i = 0; i < 12; i++) {
-          const tickTime = new Date(times.sunrise.getTime() + i * dayHourMs);
-          const angle = dateToCanvasAngle(tickTime, tz);
-          const isMajor = i % 3 === 0; // Sunrise (0), Mid-morning (3), Solar Noon (6), Mid-afternoon (9)
-          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#fde047");
+          const tickTime = new Date(dayStartMs + i * dayHourMs);
+          const midTime = new Date(dayStartMs + (i + 0.5) * dayHourMs);
+          const tickAngle = dateToCanvasAngle(tickTime, tz);
+          const midAngle = dateToCanvasAngle(midTime, tz);
+
+          drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#fde047");
+          drawRadialArabicLabel(ctx, cx, cy, R, midAngle, DAY_HOURS_ARABIC[i].ar, true);
         }
 
-        // 12 equal nighttime divisions (Sunset -> Next Sunrise) in cool ice-blue ticks
+        // Draw 12 Nighttime Divisions + Classical Arabic Names
         for (let i = 0; i < 12; i++) {
-          const tickTime = new Date(times.sunset.getTime() + i * nightHourMs);
-          const angle = dateToCanvasAngle(tickTime, tz);
-          const isMajor = i % 3 === 0; // Sunset (0), 1st quarter (3), Midnight (6), 3rd quarter (9)
-          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#93c5fd");
+          const tickTime = new Date(dayEndMs + i * nightHourMs);
+          const midTime = new Date(dayEndMs + (i + 0.5) * nightHourMs);
+          const tickAngle = dateToCanvasAngle(tickTime, tz);
+          const midAngle = dateToCanvasAngle(midTime, tz);
+
+          drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#93c5fd");
+          // First 2 night hours (Shafaq & Ghassaq) sit over Maghrib-to-Isha twilight; rest over deep night
+          drawRadialArabicLabel(ctx, cx, cy, R, midAngle, NIGHT_HOURS_ARABIC[i].ar, false);
+        }
+
+        // Determine which classical Arabic hour `now` falls into
+        const nowMs = now.getTime();
+        let activeArabicHour = null;
+        if (nowMs >= dayStartMs && nowMs < dayEndMs) {
+          const idx = Math.min(11, Math.floor((nowMs - dayStartMs) / dayHourMs));
+          activeArabicHour = DAY_HOURS_ARABIC[idx];
+        } else if (nowMs >= dayEndMs && nowMs < nextSunriseMs) {
+          const idx = Math.min(11, Math.floor((nowMs - dayEndMs) / nightHourMs));
+          activeArabicHour = NIGHT_HOURS_ARABIC[idx];
+        } else if (prevTimes.sunset && nowMs < dayStartMs) {
+          const prevNightHourMs = (dayStartMs - prevTimes.sunset.getTime()) / 12;
+          const idx = Math.max(0, Math.min(11, Math.floor((nowMs - prevTimes.sunset.getTime()) / prevNightHourMs)));
+          activeArabicHour = NIGHT_HOURS_ARABIC[idx];
         }
 
         const dayMins = Math.round(dayHourMs / 60000);
         const nightMins = Math.round(nightHourMs / 60000);
-        subtitleExtra = ` | Day 1/12th: ${dayMins}m, Night 1/12th: ${nightMins}m`;
+        const currentHourStr = activeArabicHour ? ` | Current Hour: ${activeArabicHour.ar} (${activeArabicHour.en})` : "";
+        subtitleExtra = `<br/>Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
       } else {
-        // Standard 24-hour clock ticks
         for (let h = 0; h < 24; h++) {
           const angle = hoursToCanvasAngle(h);
-          const isMajor = h % 3 === 0;
-          drawTickMark(ctx, cx, cy, R, angle, isMajor, "#f8fafc");
+          drawTickMark(ctx, cx, cy, R, angle, h % 3 === 0, "#f8fafc");
         }
       }
 
-      // 4. Sun Hand (always shown) & Sun Icon (only between Fajr and Isha)
+      // 4. Sun Hand (always shown, pulled slightly inward to 0.74 when Arabic ring is active so it doesn't cross text)
       const isSunVisible = times.fajr && times.isha && now >= times.fajr && now <= times.isha;
-      const sunOrbitR = R * 0.85;
-      const handLen = isSunVisible ? sunOrbitR : R * 0.94;
+      const sunOrbitR = tickMode === "seasonal" ? R * 0.73 : R * 0.85;
+      const handLen = isSunVisible ? sunOrbitR : (tickMode === "seasonal" ? R * 0.78 : R * 0.94);
       const sunAngle = dateToCanvasAngle(now, tz);
 
       ctx.beginPath();
@@ -635,12 +721,12 @@
         const sy = cy + sunOrbitR * Math.sin(sunAngle);
 
         ctx.beginPath();
-        ctx.arc(sx, sy, R * 0.095, 0, Math.PI * 2);
+        ctx.arc(sx, sy, R * 0.088, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(sx, sy, R * 0.072, 0, Math.PI * 2);
+        ctx.arc(sx, sy, R * 0.066, 0, Math.PI * 2);
         ctx.fillStyle = "#f59e0b";
         ctx.fill();
         ctx.lineWidth = 2;
@@ -668,7 +754,7 @@
 
       // Update Header Info
       document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}`;
-      document.getElementById("titleSub").textContent =
+      document.getElementById("titleSub").innerHTML =
         `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%${subtitleExtra}`;
     }
 
@@ -680,7 +766,6 @@
     });
     document.getElementById("tickModeSelect").addEventListener("change", drawClock);
 
-    // Draw immediately & refresh every 15 seconds
     drawClock();
     setInterval(drawClock, 15000);
   </script>
