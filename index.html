@@ -1,273 +1,470 @@
 <!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-    <title>Astronomical Prayer Clock</title>
-    <link
-      rel="stylesheet"
-      href="https://jsdelivr.net"
-    />
-    <style>
-      body {
-        margin: 0;
-        background-color: #0b0f19;
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Astronomical Prayer Clock</title>
+  <!-- Lightweight astronomical sun & moon library -->
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #0b0f19;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .top-bar {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+      max-width: 520px;
+      margin-bottom: 10px;
+    }
+    .top-bar input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background-color: #1f2937;
+      color: #fbbf24;
+      font-size: 15px;
+      outline: none;
+    }
+    .top-bar input:focus {
+      border-color: #fbbf24;
+    }
+    .top-bar button {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background-color: #2563eb;
+      color: white;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .top-bar button:hover {
+      background-color: #1d4ed8;
+    }
+    .status {
+      font-size: 13px;
+      min-height: 18px;
+      margin-bottom: 6px;
+      color: #93c5fd;
+      text-align: center;
+    }
+    .header-info {
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .header-info h1 {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .header-info p {
+      font-size: 13.5px;
+      color: #cbd5e1;
+    }
+    canvas {
+      width: 100%;
+      max-width: 680px;
+      height: auto;
+      aspect-ratio: 1 / 1;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <input id="cityInput" type="text" value="Richardson, TX" placeholder="Enter city (e.g., Mecca, London, Tokyo)..." />
+    <button id="searchBtn">Update</button>
+  </div>
+  <div id="status" class="status"></div>
+  <div class="header-info">
+    <h1 id="titleMain">Astronomical Prayer Clock — Richardson, TX</h1>
+    <p id="titleSub"></p>
+  </div>
+  <canvas id="clockCanvas" width="900" height="900"></canvas>
+
+  <script>
+    // Add custom ISNA 15-degree Fajr and Isha angles to SunCalc
+    SunCalc.addTime(-15.0, "fajr", "isha");
+
+    const PRESETS = {
+      "richardson, tx": { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
+      "richardson": { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
+      "mecca": { name: "Mecca", lat: 21.4225, lon: 39.8262, tz: "Asia/Riyadh" },
+      "medina": { name: "Medina", lat: 24.4672, lon: 39.6024, tz: "Asia/Riyadh" },
+      "cairo": { name: "Cairo", lat: 30.0444, lon: 31.2357, tz: "Africa/Cairo" },
+      "istanbul": { name: "Istanbul", lat: 41.0082, lon: 28.9784, tz: "Europe/Istanbul" },
+      "london": { name: "London", lat: 51.5072, lon: -0.1276, tz: "Europe/London" },
+      "new york": { name: "New York", lat: 40.7128, lon: -74.0060, tz: "America/New_York" },
+      "tokyo": { name: "Tokyo", lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo" },
+    };
+
+    let currentLoc = PRESETS["richardson, tx"];
+
+    async function lookupCity(query) {
+      const clean = query.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (PRESETS[key]) {
+        currentLoc = PRESETS[key];
+        document.getElementById("status").textContent = "";
+        drawClock();
+        return;
       }
-    </style>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script src="https://jsdelivr.net"></script>
-    <script>
-      stlite.mount(
-        {
-          requirements: ["matplotlib", "numpy", "astral", "tzdata"],
-          entrypoint: "app.py",
-          files: {
-            "app.py": `
-import asyncio
-import datetime
-import json
-import math
-from urllib.parse import quote
-from zoneinfo import ZoneInfo
-import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-import numpy as np
-import streamlit as st
-from astral import LocationInfo
-from astral.sun import sun, dawn, dusk, elevation
-from astral.moon import moonrise, moonset, phase as astral_moon_phase
-from pyodide.http import pyfetch
 
-st.set_page_config(page_title="Astronomical Prayer Clock", page_icon="🌙", layout="centered")
+      const statusEl = document.getElementById("status");
+      statusEl.style.color = "#93c5fd";
+      statusEl.textContent = "Looking up location...";
 
-st.markdown("""
-    <style>
-    .stApp { background-color: #0b0f19; color: white; }
-    header, footer { visibility: hidden; }
-    </style>
-""", unsafe_allow_html=True)
+      try {
+        const geoRes = await fetch(
+          `https://openstreetmap.org{encodeURIComponent(clean)}&format=json&limit=1`
+        );
+        const geoData = await geoRes.json();
+        if (!geoData || geoData.length === 0) {
+          throw new Error(`Location not found: "${clean}"`);
+        }
 
-PRESET_CITIES = {
-    "Richardson, TX": ("Richardson, TX", 32.9483, -96.7299, "America/Chicago"),
-    "Mecca, Saudi Arabia": ("Mecca", 21.4225, 39.8262, "Asia/Riyadh"),
-    "Medina, Saudi Arabia": ("Medina", 24.4672, 39.6024, "Asia/Riyadh"),
-    "Cairo, Egypt": ("Cairo", 30.0444, 31.2357, "Africa/Cairo"),
-    "Istanbul, Turkey": ("Istanbul", 41.0082, 28.9784, "Europe/Istanbul"),
-    "London, UK": ("London", 51.5072, -0.1276, "Europe/London"),
-    "New York, NY": ("New York", 40.7128, -74.0060, "America/New_York"),
-    "Tokyo, Japan": ("Tokyo", 35.6762, 139.6503, "Asia/Tokyo"),
-}
+        const lat = parseFloat(geoData[0].lat);
+        const lon = parseFloat(geoData[0].lon);
+        const name = geoData[0].display_name.split(",")[0];
 
-async def browser_geocode(city_query):
-    """Uses browser fetch via Pyodide to resolve any city name to coordinates & timezone."""
-    key = city_query.strip()
-    for preset_name, vals in PRESET_CITIES.items():
-        if key.lower() == preset_name.lower() or key.lower() == vals[0].lower():
-            return vals
+        let tz = "UTC";
+        try {
+          const tzRes = await fetch(
+            `https://timeapi.io{lat}&longitude=${lon}`
+          );
+          const tzData = await tzRes.json();
+          if (tzData && tzData.timeZone) tz = tzData.timeZone;
+        } catch (_) {
+          // Fallback to estimated solar offset if timezone API is unreachable
+          const offsetHours = Math.round(lon / 15);
+          tz = offsetHours === 0 ? "UTC" : `Etc/GMT${offsetHours > 0 ? "-" + offsetHours : "+" + Math.abs(offsetHours)}`;
+        }
 
-    url = f"https://openstreetmap.org{quote(key)}&format=json&limit=1"
-    resp = await pyfetch(url, headers={"Accept": "application/json"})
-    data = await resp.json()
-    if not data:
-        raise ValueError(f"Location not found: '{city_query}'")
-
-    lat = float(data[0]["lat"])
-    lon = float(data[0]["lon"])
-    short_name = data[0]["display_name"].split(",")[0]
-
-    # Resolve IANA timezone using free TimeAPI browser endpoint
-    tz_url = f"https://timeapi.io{lat}&longitude={lon}"
-    tz_resp = await pyfetch(tz_url, headers={"Accept": "application/json"})
-    tz_data = await tz_resp.json()
-    tz_name = tz_data.get("timeZone", "UTC")
-    return short_name, lat, lon, tz_name
-
-def get_prayer_and_astro_times(date_obj, lat, lon, tz_name):
-    """Pure-Python calculation of prayer times, lunar visibility, and moon phase."""
-    loc = LocationInfo("Custom", "Region", tz_name, lat, lon)
-    tz = ZoneInfo(tz_name)
-
-    s = sun(loc.observer, date=date_obj, tzinfo=tz)
-    fajr = dawn(loc.observer, date=date_obj, depression=15.0, tzinfo=tz)
-    isha = dusk(loc.observer, date=date_obj, depression=15.0, tzinfo=tz)
-
-    sunrise = s["sunrise"]
-    dhuhr = s["noon"]
-    maghrib = s["sunset"]
-
-    # Calculate Shafi'i Asr (shadow length = 1x object height + noon shadow)
-    noon_alt_deg = elevation(loc.observer, dhuhr)
-    noon_alt_rad = math.radians(max(noon_alt_deg, 1.0))
-    asr_alt_deg = math.degrees(math.atan(1.0 / (1.0 + 1.0 / math.tan(noon_alt_rad))))
-
-    asr = dhuhr
-    for minutes in range(1, 360):
-        test_time = dhuhr + datetime.timedelta(minutes=minutes)
-        if elevation(loc.observer, test_time) <= asr_alt_deg:
-            asr = test_time
-            break
-
-    # Lunar rise, set, transit & illumination via pure-Python astral
-    try:
-        m_rise = moonrise(loc.observer, date=date_obj, tzinfo=tz)
-    except Exception:
-        m_rise = None
-
-    try:
-        m_set = moonset(loc.observer, date=date_obj, tzinfo=tz)
-        if m_rise and m_set and m_set < m_rise:
-            m_set = moonset(loc.observer, date=date_obj + datetime.timedelta(days=1), tzinfo=tz)
-    except Exception:
-        m_set = None
-
-    if m_rise and m_set:
-        m_transit = m_rise + (m_set - m_rise) / 2
-    else:
-        m_transit = None
-
-    # astral.moon.phase returns 0..27.99 (0=New, 14=Full)
-    lunar_age = astral_moon_phase(date_obj)
-    cycle = 29.530588853
-    phase_angle = (lunar_age / cycle) * 2 * math.pi
-    illumination = 0.5 * (1.0 - math.cos(phase_angle))
-    is_waxing = lunar_age < (cycle / 2.0)
-
-    return {
-        "fajr": fajr, "sunrise": sunrise, "dhuhr": dhuhr,
-        "asr": asr, "maghrib": maghrib, "isha": isha,
-        "moon_rise": m_rise, "moon_set": m_set,
-        "moon_transit": m_transit, "moon_illum": illumination,
-        "is_waxing": is_waxing,
+        currentLoc = { name, lat, lon, tz };
+        PRESETS[key] = currentLoc;
+        statusEl.textContent = "";
+        drawClock();
+      } catch (err) {
+        statusEl.style.color = "#f87171";
+        statusEl.textContent = err.message;
+      }
     }
 
-def time_to_angle(dt):
-    hours = dt.hour + dt.minute / 60.0 + dt.second / 3600.0
-    deg = 90.0 - ((hours - 12.0) / 24.0) * 360.0
-    return np.radians(deg)
+    // Extract local hour/minute/second in target IANA timezone
+    function getZonedParts(date, timeZone) {
+      const fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+      const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
+      const h = parseInt(parts.hour, 10) % 24;
+      const m = parseInt(parts.minute, 10);
+      const s = parseInt(parts.second, 10);
+      return {
+        year: parseInt(parts.year, 10),
+        month: parseInt(parts.month, 10),
+        day: parseInt(parts.day, 10),
+        hoursDecimal: h + m / 60 + s / 3600,
+      };
+    }
 
-def draw_moon_phase(ax, x, y, radius, illumination, is_waxing):
-    dark_moon = patches.Circle((x, y), radius, facecolor="#1a1a2e", edgecolor="#e2e8f0", lw=1.0, zorder=10)
-    ax.add_patch(dark_moon)
-    theta = np.linspace(-np.pi / 2, np.pi / 2, 100)
-    x_outer = x + (radius if is_waxing else -radius) * np.cos(theta)
-    y_outer = y + radius * np.sin(theta)
-    k = 1.0 - 2.0 * illumination
-    x_inner = x + (radius * k if is_waxing else -radius * k) * np.cos(theta[::-1])
-    y_inner = y + radius * np.sin(theta[::-1])
-    verts = np.column_stack([np.concatenate([x_outer, x_inner]), np.concatenate([y_outer, y_inner])])
-    ax.add_patch(patches.Polygon(verts, closed=True, facecolor="#f5f3ce", edgecolor="none", zorder=11))
+    function formatZonedTime(date, timeZone) {
+      if (!date || isNaN(date.getTime())) return "--:--";
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      }).format(date);
+    }
 
-def build_clock_figure(city_name, target_date, current_time, lat, lon, tz_name):
-    fig, ax = plt.subplots(figsize=(8, 8), facecolor="#0b0f19")
-    ax.set_facecolor("#0b0f19")
-    ax.set_xlim(-1.34, 1.34)
-    ax.set_ylim(-1.34, 1.34)
-    ax.set_aspect("equal")
-    ax.axis("off")
+    function formatZonedDate(date, timeZone) {
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      }).format(date);
+    }
 
-    data = get_prayer_and_astro_times(target_date, lat, lon, tz_name)
-    ax.add_patch(patches.Circle((0, 0), 1.0, facecolor="#111827", edgecolor="#4b5563", linewidth=2, zorder=1))
+    // Canvas angle: 12:00 PM at Top (-PI/2), 12:00 AM at Bottom (+PI/2), clockwise
+    function hoursToCanvasAngle(hoursDecimal) {
+      return -Math.PI / 2 + ((hoursDecimal - 12.0) / 24.0) * (2 * Math.PI);
+    }
 
-    def add_time_wedge(t_start, t_end, color, label):
-        a_start = np.degrees(time_to_angle(t_start))
-        a_end = np.degrees(time_to_angle(t_end))
-        if a_end > a_start:
-            a_end -= 360
-        ax.add_patch(patches.Wedge((0, 0), 1.0, a_end, a_start, facecolor=color, alpha=0.88, zorder=2))
-        rad = np.radians(a_start)
-        time_str = t_start.strftime("%I:%M %p").lstrip("0")
-        ax.text(1.13 * np.cos(rad), 1.13 * np.sin(rad), f"{label}\\n{time_str}",
-                color="white", fontsize=8.5, ha="center", va="center", fontweight="bold")
+    function dateToCanvasAngle(date, timeZone) {
+      const { hoursDecimal } = getZonedParts(date, timeZone);
+      return hoursToCanvasAngle(hoursDecimal);
+    }
 
-    add_time_wedge(data["fajr"], data["sunrise"], "#87CEFA", "Fajr")
-    add_time_wedge(data["sunrise"], data["dhuhr"], "#FFFACD", "Sunrise")
-    add_time_wedge(data["dhuhr"], data["asr"], "#FFD700", "Dhuhr")
-    add_time_wedge(data["asr"], data["maghrib"], "#FFB347", "Asr")
-    add_time_wedge(data["maghrib"], data["isha"], "#1E3A8A", "Maghrib")
+    // Compute Shafi'i Asr time (shadow = 1x object + noon shadow)
+    function computeAsrTime(solarNoon, lat, lon) {
+      const noonPos = SunCalc.getPosition(solarNoon, lat, lon);
+      const noonAlt = Math.max(noonPos.altitude, 0.01);
+      const targetAlt = Math.atan(1.0 / (1.0 + 1.0 / Math.tan(noonAlt)));
 
-    isha_rad = time_to_angle(data["isha"])
-    isha_str = data["isha"].strftime("%I:%M %p").lstrip("0")
-    ax.text(1.13 * np.cos(isha_rad), 1.13 * np.sin(isha_rad), f"Isha\\n{isha_str}",
-            color="white", fontsize=8.5, ha="center", va="center", fontweight="bold")
+      for (let mins = 1; mins <= 360; mins++) {
+        const testDate = new Date(solarNoon.getTime() + mins * 60000);
+        const pos = SunCalc.getPosition(testDate, lat, lon);
+        if (pos.altitude <= targetAlt) {
+          return testDate;
+        }
+      }
+      return new Date(solarNoon.getTime() + 180 * 60000);
+    }
 
-    moon_orbit_r = 0.46
-    if data["moon_rise"] and data["moon_set"]:
-        m_rise_deg = np.degrees(time_to_angle(data["moon_rise"]))
-        m_set_deg = np.degrees(time_to_angle(data["moon_set"]))
-        if m_set_deg > m_rise_deg:
-            m_set_deg -= 360
-        ax.add_patch(patches.Arc((0, 0), moon_orbit_r * 2, moon_orbit_r * 2, angle=0,
-                                 theta1=m_set_deg, theta2=m_rise_deg,
-                                 color="#cbd5e1", linewidth=2.0, linestyle="--", zorder=5))
+    function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
+      // Dark side
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#1a1a2e";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.stroke();
 
-    if data["moon_transit"]:
-        transit_rad = time_to_angle(data["moon_transit"])
-        draw_moon_phase(ax, moon_orbit_r * np.cos(transit_rad), moon_orbit_r * np.sin(transit_rad),
-                        radius=0.055, illumination=data["moon_illum"], is_waxing=data["is_waxing"])
+      // Lit side (phase < 0.5 is waxing, phase > 0.5 is waning)
+      const isWaxing = phase <= 0.5;
+      const steps = 80;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const theta = -Math.PI / 2 + (i / steps) * Math.PI;
+        const px = x + (isWaxing ? 1 : -1) * radius * Math.cos(theta);
+        const py = y + radius * Math.sin(theta);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      const k = 1.0 - 2.0 * fraction;
+      for (let i = steps; i >= 0; i--) {
+        const theta = -Math.PI / 2 + (i / steps) * Math.PI;
+        const px = x + (isWaxing ? 1 : -1) * (radius * k) * Math.cos(theta);
+        const py = y + radius * Math.sin(theta);
+        ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "#f5f3ce";
+      ctx.fill();
+      ctx.restore();
+    }
 
-    ax.add_patch(patches.Circle((0, 0), 1.0, facecolor="none", edgecolor="#e5e7eb", linewidth=1.8, zorder=6))
-    for hour in range(24):
-        deg = 90.0 - ((hour - 12.0) / 24.0) * 360.0
-        rad = np.radians(deg)
-        is_major = (hour % 3 == 0)
-        inner_r = 0.945 if is_major else 0.965
-        lw = 1.8 if is_major else 1.1
-        ax.plot([inner_r * np.cos(rad), 1.0 * np.cos(rad)], [inner_r * np.sin(rad), 1.0 * np.sin(rad)],
-                color="#0f172a", lw=lw + 1.2, zorder=6)
-        ax.plot([inner_r * np.cos(rad), 1.0 * np.cos(rad)], [inner_r * np.sin(rad), 1.0 * np.sin(rad)],
-                color="#f8fafc", lw=lw, zorder=7)
+    function drawClock() {
+      const canvas = document.getElementById("clockCanvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;
+      const H = canvas.height;
+      const cx = W / 2;
+      const cy = H / 2;
+      const R = 335; // Main dial radius
 
-    is_sun_visible = data["fajr"] <= current_time <= data["isha"]
-    sun_orbit_r = 0.85
-    hand_length = sun_orbit_r if is_sun_visible else 0.94
-    sun_rad = time_to_angle(current_time)
-    ax.plot([0, hand_length * np.cos(sun_rad)], [0, hand_length * np.sin(sun_rad)],
-            color="#d97706", linewidth=2.5, zorder=8)
+      ctx.clearRect(0, 0, W, H);
 
-    if is_sun_visible:
-        sx, sy = sun_orbit_r * np.cos(sun_rad), sun_orbit_r * np.sin(sun_rad)
-        ax.add_patch(patches.Circle((sx, sy), 0.095, facecolor="#fde047", alpha=0.35, edgecolor="none", zorder=8))
-        ax.add_patch(patches.Circle((sx, sy), 0.072, facecolor="#f59e0b", edgecolor="#b45309", linewidth=1.5, zorder=9))
+      const now = new Date();
+      const { lat, lon, tz, name } = currentLoc;
+      const zonedNow = getZonedParts(now, tz);
 
-    ax.add_patch(patches.Circle((0, 0), 0.042, facecolor="#2563eb", edgecolor="#bfdbfe", linewidth=1.2, zorder=12))
-    ax.add_patch(patches.Ellipse((-0.012, 0.008), 0.032, 0.02, angle=25, facecolor="#16a34a", zorder=13))
-    ax.add_patch(patches.Ellipse((0.015, -0.012), 0.028, 0.016, angle=-15, facecolor="#16a34a", zorder=13))
+      // Anchor solar calculations to local midday of the target city's current date
+      const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
+      const times = SunCalc.getTimes(refMidday, lat, lon);
+      const asrTime = computeAsrTime(times.solarNoon, lat, lon);
 
-    now_str = current_time.strftime("%I:%M %p").lstrip("0")
-    ax.set_title(
-        f"Astronomical Prayer Clock — {city_name}\\n"
-        f"{target_date.strftime('%B %d, %Y')} | Local Time: {now_str} | Moon Illumination: {data['moon_illum']*100:.0f}%",
-        color="white", fontsize=11, pad=10
-    )
-    return fig
+      const moonTimes = SunCalc.getMoonTimes(refMidday, lat, lon);
+      const moonIllum = SunCalc.getMoonIllumination(now);
 
-# --- Top Location Bar ---
-col1, col2 = st.columns([3, 1])
-with col1:
-    city_input = st.text_input("Location", value="Richardson, TX", placeholder="Type any city (e.g. Mecca, London, Tokyo)...")
-with col2:
-    st.write("")
-    st.write("")
-    refresh_btn = st.button("Refresh Time")
+      // 1. Base night circle (Isha to Fajr)
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fillStyle = "#111827";
+      ctx.fill();
 
-try:
-    city_name, lat, lon, tz_name = asyncio.run(browser_geocode(city_input))
-except Exception as e:
-    st.error(str(e))
-    st.stop()
+      // Helper to draw colored prayer wedges + perimeter labels
+      function drawWedge(startDate, endDate, color, label) {
+        if (!startDate || !endDate || isNaN(startDate) || isNaN(endDate)) return;
+        const aStart = dateToCanvasAngle(startDate, tz);
+        const aEnd = dateToCanvasAngle(endDate, tz);
 
-city_now = datetime.datetime.now(ZoneInfo(tz_name))
-fig = build_clock_figure(city_name, city_now.date(), city_now, lat, lon, tz_name)
-st.pyplot(fig)
-plt.close(fig)
-            `,
-          },
-        },
-        document.getElementById("root")
-      );
-    </script>
-  </body>
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, R, aStart, aEnd, false);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.88;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        // Label near perimeter
+        const labelR = R + 44;
+        const lx = cx + labelR * Math.cos(aStart);
+        const ly = cy + labelR * Math.sin(aStart);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, lx, ly - 9);
+        ctx.fillText(formatZonedTime(startDate, tz), lx, ly + 9);
+      }
+
+      drawWedge(times.fajr, times.sunrise, "#87CEFA", "Fajr");
+      drawWedge(times.sunrise, times.solarNoon, "#FFFACD", "Sunrise");
+      drawWedge(times.solarNoon, asrTime, "#FFD700", "Dhuhr");
+      drawWedge(asrTime, times.sunset, "#FFB347", "Asr");
+      drawWedge(times.sunset, times.isha, "#1E3A8A", "Maghrib");
+
+      // Label Isha boundary
+      if (times.isha && !isNaN(times.isha)) {
+        const ishaAngle = dateToCanvasAngle(times.isha, tz);
+        const lx = cx + (R + 44) * Math.cos(ishaAngle);
+        const ly = cy + (R + 44) * Math.sin(ishaAngle);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Isha", lx, ly - 9);
+        ctx.fillText(formatZonedTime(times.isha, tz), lx, ly + 9);
+      }
+
+      // 2. Inner Lunar Orbit & Visibility Arc (closer to Earth)
+      const moonOrbitR = R * 0.46;
+      if (moonTimes.rise && moonTimes.set) {
+        const riseAngle = dateToCanvasAngle(moonTimes.rise, tz);
+        const setAngle = dateToCanvasAngle(moonTimes.set, tz);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, moonOrbitR, riseAngle, setAngle, false);
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 6]);
+        ctx.stroke();
+        ctx.restore();
+
+        // Place phase-accurate moon at midpoint (highest point in sky)
+        let span = setAngle - riseAngle;
+        if (span < 0) span += Math.PI * 2;
+        const transitAngle = riseAngle + span / 2;
+        const mx = cx + moonOrbitR * Math.cos(transitAngle);
+        const my = cy + moonOrbitR * Math.sin(transitAngle);
+        drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
+      }
+
+      // 3. Outer Rim & High-Contrast 24-Hour Tick Marks
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = "#e5e7eb";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      for (let h = 0; h < 24; h++) {
+        const angle = hoursToCanvasAngle(h);
+        const isMajor = h % 3 === 0;
+        const innerR = R * (isMajor ? 0.945 : 0.965);
+        const lw = isMajor ? 2.5 : 1.5;
+
+        // Dark backing stroke
+        ctx.beginPath();
+        ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
+        ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = lw + 2;
+        ctx.stroke();
+
+        // Crisp white inner tick
+        ctx.beginPath();
+        ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
+        ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+
+      // 4. Sun Hand (always shown) & Sun Icon (only between Fajr and Isha)
+      const isSunVisible = times.fajr && times.isha && now >= times.fajr && now <= times.isha;
+      const sunOrbitR = R * 0.85;
+      const handLen = isSunVisible ? sunOrbitR : R * 0.94;
+      const sunAngle = dateToCanvasAngle(now, tz);
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + handLen * Math.cos(sunAngle), cy + handLen * Math.sin(sunAngle));
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      if (isSunVisible) {
+        const sx = cx + sunOrbitR * Math.cos(sunAngle);
+        const sy = cy + sunOrbitR * Math.sin(sunAngle);
+
+        // Solar glow
+        ctx.beginPath();
+        ctx.arc(sx, sy, R * 0.095, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
+        ctx.fill();
+
+        // Sun body (larger than Earth)
+        ctx.beginPath();
+        ctx.arc(sx, sy, R * 0.072, 0, Math.PI * 2);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#b45309";
+        ctx.stroke();
+      }
+
+      // 5. Small Earth at the Center
+      const earthR = R * 0.042;
+      ctx.beginPath();
+      ctx.arc(cx, cy, earthR, 0, Math.PI * 2);
+      ctx.fillStyle = "#2563eb";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#bfdbfe";
+      ctx.stroke();
+
+      // Continents
+      ctx.fillStyle = "#16a34a";
+      ctx.beginPath();
+      ctx.ellipse(cx - earthR * 0.28, cy - earthR * 0.18, earthR * 0.38, earthR * 0.24, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Update Header Info
+      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}`;
+      document.getElementById("titleSub").textContent =
+        `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%`;
+    }
+
+    document.getElementById("searchBtn").addEventListener("click", () => {
+      lookupCity(document.getElementById("cityInput").value);
+    });
+    document.getElementById("cityInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") lookupCity(e.target.value);
+    });
+
+    // Initial render + live update every 15 seconds
+    drawClock();
+    setInterval(drawClock, 15000);
+  </script>
+</body>
 </html>
