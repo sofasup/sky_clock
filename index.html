@@ -4,8 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Astronomical Prayer Clock</title>
-  <!-- Lightweight astronomical sun & moon library -->
-  <script src="https://jsdelivr.net"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -27,7 +25,7 @@
       gap: 8px;
       width: 100%;
       max-width: 520px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .top-bar input {
       flex: 1;
@@ -58,13 +56,13 @@
     .status {
       font-size: 13px;
       min-height: 18px;
-      margin-bottom: 6px;
+      margin-bottom: 4px;
       color: #93c5fd;
       text-align: center;
     }
     .header-info {
       text-align: center;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .header-info h1 {
       font-size: 18px;
@@ -97,9 +95,183 @@
   <canvas id="clockCanvas" width="900" height="900"></canvas>
 
   <script>
-    // Add custom ISNA 15-degree Fajr and Isha angles to SunCalc
-    SunCalc.addTime(-15.0, "fajr", "isha");
+    // =========================================================================
+    // Self-Contained Astronomical Solar & Lunar Engine (Zero External Scripts)
+    // =========================================================================
+    const Astro = (() => {
+      const PI = Math.PI;
+      const rad = PI / 180;
+      const deg = 180 / PI;
+      const dayMs = 86400000;
+      const J1970 = 2440588;
+      const J2000 = 2451545;
+      const e = rad * 23.4397; // Obliquity of the Earth
 
+      const toJulian = (date) => date.valueOf() / dayMs - 0.5 + J1970;
+      const fromJulian = (j) => new Date((j + 0.5 - J1970) * dayMs);
+      const toDays = (date) => toJulian(date) - J2000;
+
+      const rightAscension = (l, b) => Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+      const declination = (l, b) => Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+      const azimuth = (H, phi, dec) => Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+      const altitude = (H, phi, dec) => Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+      const siderealTime = (d, lw) => rad * (280.16 + 360.9856235 * d) - lw;
+
+      function solarMeanAnomaly(d) {
+        return rad * (357.5291 + 0.98560028 * d);
+      }
+
+      function eclipticLongitude(M) {
+        const C = rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+        const P = rad * 102.9372;
+        return M + C + P + PI;
+      }
+
+      function sunCoords(d) {
+        const M = solarMeanAnomaly(d);
+        const L = eclipticLongitude(M);
+        return { dec: declination(L, 0), ra: rightAscension(L, 0) };
+      }
+
+      function getSunPosition(date, lat, lon) {
+        const lw = rad * -lon;
+        const phi = rad * lat;
+        const d = toDays(date);
+        const c = sunCoords(d);
+        const H = siderealTime(d, lw) - c.ra;
+        return { azimuth: azimuth(H, phi, c.dec), altitude: altitude(H, phi, c.dec) };
+      }
+
+      const J0 = 0.0009;
+      const julianCycle = (d, lw) => Math.round(d - J0 - lw / (2 * PI));
+      const approxTransit = (Ht, lw, n) => J0 + (Ht + lw) / (2 * PI) + n;
+      const solarTransitJ = (ds, M, L) => J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+      const hourAngle = (h, phi, d) => Math.acos((Math.sin(h) - Math.sin(phi) * Math.sin(d)) / (Math.cos(phi) * Math.cos(d)));
+
+      function getSetJ(h, lw, phi, dec, n, M, L) {
+        const w = hourAngle(h, phi, dec);
+        const a = approxTransit(w, lw, n);
+        return solarTransitJ(a, M, L);
+      }
+
+      function getSunTimes(date, lat, lon) {
+        const lw = rad * -lon;
+        const phi = rad * lat;
+        const d = toDays(date);
+        const n = julianCycle(d, lw);
+        const ds = approxTransit(0, lw, n);
+        const M = solarMeanAnomaly(ds);
+        const L = eclipticLongitude(M);
+        const dec = declination(L, 0);
+        const Jnoon = solarTransitJ(ds, M, L);
+
+        const calcPair = (angleDeg) => {
+          const h0 = angleDeg * rad;
+          const Jset = getSetJ(h0, lw, phi, dec, n, M, L);
+          const Jrise = Jnoon - (Jset - Jnoon);
+          return [fromJulian(Jrise), fromJulian(Jset)];
+        };
+
+        const [sunrise, sunset] = calcPair(-0.833);
+        const [fajr, isha] = calcPair(-15.0);
+        return { solarNoon: fromJulian(Jnoon), sunrise, sunset, fajr, isha };
+      }
+
+      function moonCoords(d) {
+        const L = rad * (218.316 + 13.176396 * d);
+        const M = rad * (134.963 + 13.064993 * d);
+        const F = rad * (93.272 + 13.229350 * d);
+        const l = L + rad * 6.289 * Math.sin(M);
+        const b = rad * 5.128 * Math.sin(F);
+        const dt = 385001 - 20905 * Math.cos(M);
+        return { ra: rightAscension(l, b), dec: declination(l, b), dist: dt };
+      }
+
+      function getMoonPosition(date, lat, lon) {
+        const lw = rad * -lon;
+        const phi = rad * lat;
+        const d = toDays(date);
+        const c = moonCoords(d);
+        const H = siderealTime(d, lw) - c.ra;
+        let h = altitude(H, phi, c.dec);
+        h = h + rad * 0.017 / Math.tan(h + rad * 10.26 / (h + rad * 5.10));
+        return { azimuth: azimuth(H, phi, c.dec), altitude: h };
+      }
+
+      function getMoonIllumination(date) {
+        const d = toDays(date);
+        const s = sunCoords(d);
+        const m = moonCoords(d);
+        const sdist = 149598000;
+        const phi = Math.acos(Math.sin(s.dec) * Math.sin(m.dec) + Math.cos(s.dec) * Math.cos(m.dec) * Math.cos(s.ra - m.ra));
+        const inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
+        const angle = Math.atan2(
+          Math.cos(s.dec) * Math.sin(s.ra - m.ra),
+          Math.sin(s.dec) * Math.cos(m.dec) - Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra)
+        );
+        return {
+          fraction: (1 + Math.cos(inc)) / 2,
+          phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI,
+        };
+      }
+
+      function hoursLater(date, h) {
+        return new Date(date.valueOf() + (h * dayMs) / 24);
+      }
+
+      function getMoonTimes(date, lat, lon) {
+        const t = new Date(date);
+        t.setUTCHours(0, 0, 0, 0);
+        const hc = 0.133 * rad;
+        let h0 = getMoonPosition(t, lat, lon).altitude - hc;
+        let rise = null;
+        let set = null;
+
+        for (let i = 1; i <= 24; i += 2) {
+          const h1 = getMoonPosition(hoursLater(t, i), lat, lon).altitude - hc;
+          const h2 = getMoonPosition(hoursLater(t, i + 1), lat, lon).altitude - hc;
+          const a = (h0 + h2) / 2 - h1;
+          const b = (h2 - h0) / 2;
+          const xe = -b / (2 * a);
+          const ye = (a * xe + b) * xe + h1;
+          const d = b * b - 4 * a * h1;
+          let roots = 0;
+          let x1 = 0;
+          let x2 = 0;
+
+          if (d >= 0) {
+            const dx = Math.sqrt(d) / (Math.abs(a) * 2);
+            x1 = xe - dx;
+            x2 = xe + dx;
+            if (Math.abs(x1) <= 1) roots++;
+            if (Math.abs(x2) <= 1) roots++;
+            if (x1 < -1) x1 = x2;
+          }
+
+          if (roots === 1) {
+            if (h0 < 0) rise = i + x1;
+            else set = i + x1;
+          } else if (roots === 2) {
+            rise = i + (ye < 0 ? x2 : x1);
+            set = i + (ye < 0 ? x1 : x2);
+          }
+
+          if (rise && set) break;
+          h0 = h2;
+        }
+
+        return {
+          rise: rise ? hoursLater(t, rise) : null,
+          set: set ? hoursLater(t, set) : null,
+        };
+      }
+
+      return { getSunPosition, getSunTimes, getMoonIllumination, getMoonTimes };
+    })();
+
+    // =========================================================================
+    // Clock Rendering & Location Lookup
+    // =========================================================================
     const PRESETS = {
       "richardson, tx": { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
       "richardson": { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
@@ -150,7 +322,6 @@
           const tzData = await tzRes.json();
           if (tzData && tzData.timeZone) tz = tzData.timeZone;
         } catch (_) {
-          // Fallback to estimated solar offset if timezone API is unreachable
           const offsetHours = Math.round(lon / 15);
           tz = offsetHours === 0 ? "UTC" : `Etc/GMT${offsetHours > 0 ? "-" + offsetHours : "+" + Math.abs(offsetHours)}`;
         }
@@ -165,7 +336,6 @@
       }
     }
 
-    // Extract local hour/minute/second in target IANA timezone
     function getZonedParts(date, timeZone) {
       const fmt = new Intl.DateTimeFormat("en-US", {
         timeZone,
@@ -208,7 +378,7 @@
       }).format(date);
     }
 
-    // Canvas angle: 12:00 PM at Top (-PI/2), 12:00 AM at Bottom (+PI/2), clockwise
+    // 12:00 PM at Top (-PI/2), 12:00 AM at Bottom (+PI/2), clockwise
     function hoursToCanvasAngle(hoursDecimal) {
       return -Math.PI / 2 + ((hoursDecimal - 12.0) / 24.0) * (2 * Math.PI);
     }
@@ -218,15 +388,14 @@
       return hoursToCanvasAngle(hoursDecimal);
     }
 
-    // Compute Shafi'i Asr time (shadow = 1x object + noon shadow)
     function computeAsrTime(solarNoon, lat, lon) {
-      const noonPos = SunCalc.getPosition(solarNoon, lat, lon);
+      const noonPos = Astro.getSunPosition(solarNoon, lat, lon);
       const noonAlt = Math.max(noonPos.altitude, 0.01);
       const targetAlt = Math.atan(1.0 / (1.0 + 1.0 / Math.tan(noonAlt)));
 
       for (let mins = 1; mins <= 360; mins++) {
         const testDate = new Date(solarNoon.getTime() + mins * 60000);
-        const pos = SunCalc.getPosition(testDate, lat, lon);
+        const pos = Astro.getSunPosition(testDate, lat, lon);
         if (pos.altitude <= targetAlt) {
           return testDate;
         }
@@ -235,7 +404,6 @@
     }
 
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
-      // Dark side
       ctx.save();
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -245,7 +413,6 @@
       ctx.strokeStyle = "#e2e8f0";
       ctx.stroke();
 
-      // Lit side (phase < 0.5 is waxing, phase > 0.5 is waning)
       const isWaxing = phase <= 0.5;
       const steps = 80;
       ctx.beginPath();
@@ -276,7 +443,7 @@
       const H = canvas.height;
       const cx = W / 2;
       const cy = H / 2;
-      const R = 335; // Main dial radius
+      const R = 335;
 
       ctx.clearRect(0, 0, W, H);
 
@@ -284,13 +451,13 @@
       const { lat, lon, tz, name } = currentLoc;
       const zonedNow = getZonedParts(now, tz);
 
-      // Anchor solar calculations to local midday of the target city's current date
+      // Anchor solar calculations to local midday of target city's current date
       const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
-      const times = SunCalc.getTimes(refMidday, lat, lon);
+      const times = Astro.getSunTimes(refMidday, lat, lon);
       const asrTime = computeAsrTime(times.solarNoon, lat, lon);
 
-      const moonTimes = SunCalc.getMoonTimes(refMidday, lat, lon);
-      const moonIllum = SunCalc.getMoonIllumination(now);
+      const moonTimes = Astro.getMoonTimes(refMidday, lat, lon);
+      const moonIllum = Astro.getMoonIllumination(now);
 
       // 1. Base night circle (Isha to Fajr)
       ctx.beginPath();
@@ -298,7 +465,6 @@
       ctx.fillStyle = "#111827";
       ctx.fill();
 
-      // Helper to draw colored prayer wedges + perimeter labels
       function drawWedge(startDate, endDate, color, label) {
         if (!startDate || !endDate || isNaN(startDate) || isNaN(endDate)) return;
         const aStart = dateToCanvasAngle(startDate, tz);
@@ -313,7 +479,6 @@
         ctx.fill();
         ctx.globalAlpha = 1.0;
 
-        // Label near perimeter
         const labelR = R + 44;
         const lx = cx + labelR * Math.cos(aStart);
         const ly = cy + labelR * Math.sin(aStart);
@@ -331,7 +496,6 @@
       drawWedge(asrTime, times.sunset, "#FFB347", "Asr");
       drawWedge(times.sunset, times.isha, "#1E3A8A", "Maghrib");
 
-      // Label Isha boundary
       if (times.isha && !isNaN(times.isha)) {
         const ishaAngle = dateToCanvasAngle(times.isha, tz);
         const lx = cx + (R + 44) * Math.cos(ishaAngle);
@@ -358,7 +522,6 @@
         ctx.stroke();
         ctx.restore();
 
-        // Place phase-accurate moon at midpoint (highest point in sky)
         let span = setAngle - riseAngle;
         if (span < 0) span += Math.PI * 2;
         const transitAngle = riseAngle + span / 2;
@@ -380,7 +543,6 @@
         const innerR = R * (isMajor ? 0.945 : 0.965);
         const lw = isMajor ? 2.5 : 1.5;
 
-        // Dark backing stroke
         ctx.beginPath();
         ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
         ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
@@ -388,7 +550,6 @@
         ctx.lineWidth = lw + 2;
         ctx.stroke();
 
-        // Crisp white inner tick
         ctx.beginPath();
         ctx.moveTo(cx + innerR * Math.cos(angle), cy + innerR * Math.sin(angle));
         ctx.lineTo(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
@@ -414,13 +575,11 @@
         const sx = cx + sunOrbitR * Math.cos(sunAngle);
         const sy = cy + sunOrbitR * Math.sin(sunAngle);
 
-        // Solar glow
         ctx.beginPath();
         ctx.arc(sx, sy, R * 0.095, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
         ctx.fill();
 
-        // Sun body (larger than Earth)
         ctx.beginPath();
         ctx.arc(sx, sy, R * 0.072, 0, Math.PI * 2);
         ctx.fillStyle = "#f59e0b";
@@ -440,7 +599,6 @@
       ctx.strokeStyle = "#bfdbfe";
       ctx.stroke();
 
-      // Continents
       ctx.fillStyle = "#16a34a";
       ctx.beginPath();
       ctx.ellipse(cx - earthR * 0.28, cy - earthR * 0.18, earthR * 0.38, earthR * 0.24, 0.4, 0, Math.PI * 2);
@@ -462,7 +620,7 @@
       if (e.key === "Enter") lookupCity(e.target.value);
     });
 
-    // Initial render + live update every 15 seconds
+    // Draw immediately & refresh every 15 seconds
     drawClock();
     setInterval(drawClock, 15000);
   </script>
