@@ -5,112 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Astronomical Prayer Clock</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: #0b0f19;
       color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      padding: 12px;
+      padding: 10px;
       overflow: hidden;
     }
     .top-bar {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
-      max-width: 780px;
-      margin-bottom: 8px;
+      max-width: 820px;
+      margin-bottom: 6px;
       justify-content: center;
     }
     .top-bar select, .top-bar button {
-      padding: 10px 14px;
+      padding: 9px 12px;
       border-radius: 8px;
       border: 1px solid #374151;
       background-color: #1f2937;
       color: #f8fafc;
-      font-size: 16px;
-      outline: none;
+      font-size: 15px;
       cursor: pointer;
     }
-    .top-bar select:focus, .top-bar button:focus {
-      border-color: #fbbf24;
-    }
-    #citySelect {
-      color: #fbbf24;
-      font-weight: 600;
-      min-width: 230px;
-    }
-    #tickModeSelect {
-      min-width: 240px;
-    }
-    #clockSetBtn {
-      background-color: #1e3a8a;
-      color: #bfdbfe;
-      font-weight: 600;
-    }
-    /* Simple modal for non-technical offline time/date setting */
+    #citySelect { color: #fbbf24; font-weight: 700; min-width: 210px; }
+    #tickModeSelect { min-width: 225px; }
+    #clockSetBtn { background-color: #1e3a8a; color: #bfdbfe; font-weight: 600; }
+    #fsBtn { background-color: #374151; color: #e5e7eb; font-weight: 600; }
     .time-panel {
       display: none;
       background-color: #111827;
       border: 1px solid #4b5563;
       border-radius: 10px;
-      padding: 12px 16px;
-      margin-bottom: 10px;
-      gap: 10px;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      gap: 8px;
       align-items: center;
       flex-wrap: wrap;
       justify-content: center;
     }
-    .time-panel.open {
-      display: flex;
-    }
+    .time-panel.open { display: flex; }
     .time-panel input {
-      padding: 8px 10px;
+      padding: 7px 10px;
       border-radius: 6px;
       border: 1px solid #4b5563;
       background-color: #1f2937;
       color: #fbbf24;
-      font-size: 16px;
+      font-size: 15px;
     }
     .time-panel button {
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 6px;
       border: none;
       background-color: #16a34a;
       color: white;
       font-weight: 700;
-      font-size: 15px;
+      font-size: 14px;
       cursor: pointer;
     }
-    .time-panel button.cancel {
-      background-color: #4b5563;
-    }
-    .header-info {
-      text-align: center;
-      margin-bottom: 6px;
-    }
-    .header-info h1 {
-      font-size: 20px;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
-    .header-info p {
-      font-size: 14.5px;
-      color: #cbd5e1;
-      line-height: 1.4;
-    }
+    .time-panel button.cancel { background-color: #4b5563; }
+    .header-info { text-align: center; margin-bottom: 4px; }
+    .header-info h1 { font-size: 19px; font-weight: 700; margin-bottom: 3px; }
+    .header-info p { font-size: 14px; color: #cbd5e1; line-height: 1.35; }
     canvas {
       width: 100%;
-      max-width: 740px;
+      max-width: 720px;
       max-height: 82vh;
       height: auto;
       aspect-ratio: 1 / 1;
@@ -127,16 +94,17 @@
       <option value="seasonal_arabic">Ticks: 1/12 Day & Night (Arabic)</option>
       <option value="seasonal_time">Ticks: 1/12 Day & Night (AM/PM)</option>
     </select>
-    <button id="clockSetBtn" title="Adjust Date & Time Offline">Set Date / Time</button>
+    <button id="clockSetBtn">Set Date / Time</button>
+    <button id="fsBtn">Full Screen</button>
   </div>
 
   <div id="timePanel" class="time-panel">
-    <label for="manualDate">Date:</label>
+    <label>Date:</label>
     <input id="manualDate" type="date" />
-    <label for="manualTime">Local Time:</label>
+    <label>Local Time:</label>
     <input id="manualTime" type="time" />
     <button id="applyTimeBtn">Apply</button>
-    <button id="resetSystemTimeBtn" class="cancel">Use System Clock</button>
+    <button id="resetSystemTimeBtn" class="cancel">System Clock</button>
     <button id="closeTimeBtn" class="cancel">Close</button>
   </div>
 
@@ -144,151 +112,143 @@
     <h1 id="titleMain">Astronomical Prayer Clock — Richardson, TX</h1>
     <p id="titleSub"></p>
   </div>
-  <canvas id="clockCanvas" width="840" height="840"></canvas>
+  <canvas id="clockCanvas" width="760" height="760"></canvas>
 
   <script>
-    // =========================================================================
-    // 1. Built-In Offline Global City Database (Zero Internet Required)
-    // =========================================================================
+    // Pure numeric UTC offsets (plus optional US/EU DST flag) — zero ICU Intl overhead!
     const CITIES = [
-      { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
-      { name: "Dallas, TX", lat: 32.7767, lon: -96.7970, tz: "America/Chicago" },
-      { name: "Houston, TX", lat: 29.7604, lon: -95.3698, tz: "America/Chicago" },
-      { name: "Austin, TX", lat: 30.2672, lon: -97.7431, tz: "America/Chicago" },
-      { name: "New York, NY", lat: 40.7128, lon: -74.0060, tz: "America/New_York" },
-      { name: "Chicago, IL", lat: 41.8781, lon: -87.6298, tz: "America/Chicago" },
-      { name: "Los Angeles, CA", lat: 34.0522, lon: -118.2437, tz: "America/Los_Angeles" },
-      { name: "San Francisco, CA", lat: 37.7749, lon: -122.4194, tz: "America/Los_Angeles" },
-      { name: "Seattle, WA", lat: 47.6062, lon: -122.3321, tz: "America/Los_Angeles" },
-      { name: "Denver, CO", lat: 39.7392, lon: -104.9903, tz: "America/Denver" },
-      { name: "Phoenix, AZ", lat: 33.4484, lon: -112.0740, tz: "America/Phoenix" },
-      { name: "Atlanta, GA", lat: 33.7490, lon: -84.3880, tz: "America/New_York" },
-      { name: "Miami, FL", lat: 25.7617, lon: -80.1918, tz: "America/New_York" },
-      { name: "Washington, DC", lat: 38.9072, lon: -77.0369, tz: "America/New_York" },
-      { name: "Detroit / Dearborn, MI", lat: 42.3223, lon: -83.1763, tz: "America/Detroit" },
-      { name: "Toronto, Canada", lat: 43.6532, lon: -79.3832, tz: "America/Toronto" },
-      { name: "Vancouver, Canada", lat: 49.2827, lon: -123.1207, tz: "America/Vancouver" },
-      { name: "Montreal, Canada", lat: 45.5017, lon: -73.5673, tz: "America/Toronto" },
-      { name: "Mexico City, Mexico", lat: 19.4326, lon: -99.1332, tz: "America/Mexico_City" },
-      { name: "Sao Paulo, Brazil", lat: -23.5505, lon: -46.6333, tz: "America/Sao_Paulo" },
-      { name: "Buenos Aires, Argentina", lat: -34.6037, lon: -58.3816, tz: "America/Argentina/Buenos_Aires" },
-      { name: "London, UK", lat: 51.5072, lon: -0.1276, tz: "Europe/London" },
-      { name: "Birmingham, UK", lat: 52.4862, lon: -1.8904, tz: "Europe/London" },
-      { name: "Paris, France", lat: 48.8566, lon: 2.3522, tz: "Europe/Paris" },
-      { name: "Berlin, Germany", lat: 52.5200, lon: 13.4050, tz: "Europe/Berlin" },
-      { name: "Frankfurt, Germany", lat: 50.1109, lon: 8.6821, tz: "Europe/Berlin" },
-      { name: "Amsterdam, Netherlands", lat: 52.3676, lon: 4.9041, tz: "Europe/Amsterdam" },
-      { name: "Brussels, Belgium", lat: 50.8503, lon: 4.3517, tz: "Europe/Brussels" },
-      { name: "Madrid, Spain", lat: 40.4168, lon: -3.7038, tz: "Europe/Madrid" },
-      { name: "Rome, Italy", lat: 41.9028, lon: 12.4964, tz: "Europe/Rome" },
-      { name: "Vienna, Austria", lat: 48.2082, lon: 16.3738, tz: "Europe/Vienna" },
-      { name: "Zurich, Switzerland", lat: 47.3769, lon: 8.5417, tz: "Europe/Zurich" },
-      { name: "Stockholm, Sweden", lat: 59.3293, lon: 18.0686, tz: "Europe/Stockholm" },
-      { name: "Oslo, Norway", lat: 59.9139, lon: 10.7522, tz: "Europe/Oslo" },
-      { name: "Istanbul, Turkey", lat: 41.0082, lon: 28.9784, tz: "Europe/Istanbul" },
-      { name: "Ankara, Turkey", lat: 39.9334, lon: 32.8597, tz: "Europe/Istanbul" },
-      { name: "Mecca, Saudi Arabia", lat: 21.4225, lon: 39.8262, tz: "Asia/Riyadh" },
-      { name: "Medina, Saudi Arabia", lat: 24.4672, lon: 39.6024, tz: "Asia/Riyadh" },
-      { name: "Riyadh, Saudi Arabia", lat: 24.7136, lon: 46.6753, tz: "Asia/Riyadh" },
-      { name: "Jeddah, Saudi Arabia", lat: 21.4858, lon: 39.1925, tz: "Asia/Riyadh" },
-      { name: "Dubai, UAE", lat: 25.2048, lon: 55.2708, tz: "Asia/Dubai" },
-      { name: "Abu Dhabi, UAE", lat: 24.4539, lon: 54.3773, tz: "Asia/Dubai" },
-      { name: "Doha, Qatar", lat: 25.2854, lon: 51.5310, tz: "Asia/Qatar" },
-      { name: "Kuwait City, Kuwait", lat: 29.3759, lon: 47.9774, tz: "Asia/Kuwait" },
-      { name: "Manama, Bahrain", lat: 26.2285, lon: 50.5860, tz: "Asia/Bahrain" },
-      { name: "Muscat, Oman", lat: 23.5880, lon: 58.3829, tz: "Asia/Muscat" },
-      { name: "Amman, Jordan", lat: 31.9454, lon: 35.9284, tz: "Asia/Amman" },
-      { name: "Jerusalem", lat: 31.7683, lon: 35.2137, tz: "Asia/Jerusalem" },
-      { name: "Beirut, Lebanon", lat: 33.8938, lon: 35.5018, tz: "Asia/Beirut" },
-      { name: "Damascus, Syria", lat: 33.5138, lon: 36.2765, tz: "Asia/Damascus" },
-      { name: "Baghdad, Iraq", lat: 33.3152, lon: 44.3661, tz: "Asia/Baghdad" },
-      { name: "Tehran, Iran", lat: 35.6892, lon: 51.3890, tz: "Asia/Tehran" },
-      { name: "Cairo, Egypt", lat: 30.0444, lon: 31.2357, tz: "Africa/Cairo" },
-      { name: "Alexandria, Egypt", lat: 31.2001, lon: 29.9187, tz: "Africa/Cairo" },
-      { name: "Casablanca, Morocco", lat: 33.5731, lon: -7.5898, tz: "Africa/Casablanca" },
-      { name: "Rabat, Morocco", lat: 34.0209, lon: -6.8416, tz: "Africa/Casablanca" },
-      { name: "Algiers, Algeria", lat: 36.7538, lon: 3.0588, tz: "Africa/Algiers" },
-      { name: "Tunis, Tunisia", lat: 36.8065, lon: 10.1815, tz: "Africa/Tunis" },
-      { name: "Khartoum, Sudan", lat: 15.5007, lon: 32.5599, tz: "Africa/Khartoum" },
-      { name: "Lagos, Nigeria", lat: 6.5244, lon: 3.3792, tz: "Africa/Lagos" },
-      { name: "Nairobi, Kenya", lat: -1.2921, lon: 36.8219, tz: "Africa/Nairobi" },
-      { name: "Johannesburg, South Africa", lat: -26.2041, lon: 28.0473, tz: "Africa/Johannesburg" },
-      { name: "Karachi, Pakistan", lat: 24.8607, lon: 67.0011, tz: "Asia/Karachi" },
-      { name: "Lahore, Pakistan", lat: 31.5204, lon: 74.3587, tz: "Asia/Karachi" },
-      { name: "Islamabad, Pakistan", lat: 33.6844, lon: 73.0479, tz: "Asia/Karachi" },
-      { name: "New Delhi, India", lat: 28.6139, lon: 77.2090, tz: "Asia/Kolkata" },
-      { name: "Mumbai, India", lat: 19.0760, lon: 72.8777, tz: "Asia/Kolkata" },
-      { name: "Hyderabad, India", lat: 17.3850, lon: 78.4867, tz: "Asia/Kolkata" },
-      { name: "Bengaluru, India", lat: 12.9716, lon: 77.5946, tz: "Asia/Kolkata" },
-      { name: "Dhaka, Bangladesh", lat: 23.8103, lon: 90.4125, tz: "Asia/Dhaka" },
-      { name: "Kuala Lumpur, Malaysia", lat: 3.1390, lon: 101.6869, tz: "Asia/Kuala_Lumpur" },
-      { name: "Singapore", lat: 1.3521, lon: 103.8198, tz: "Asia/Singapore" },
-      { name: "Jakarta, Indonesia", lat: -6.2088, lon: 106.8456, tz: "Asia/Jakarta" },
-      { name: "Tokyo, Japan", lat: 35.6762, lon: 139.6503, tz: "Asia/Tokyo" },
-      { name: "Seoul, South Korea", lat: 37.5665, lon: 126.9780, tz: "Asia/Seoul" },
-      { name: "Beijing, China", lat: 39.9042, lon: 116.4074, tz: "Asia/Shanghai" },
-      { name: "Sydney, Australia", lat: -33.8688, lon: 151.2093, tz: "Australia/Sydney" },
-      { name: "Melbourne, Australia", lat: -37.8136, lon: 144.9631, tz: "Australia/Melbourne" },
-      { name: "Auckland, New Zealand", lat: -36.8485, lon: 174.7633, tz: "Pacific/Auckland" }
+      { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, utc: -6, dst: "US" },
+      { name: "Dallas, TX", lat: 32.7767, lon: -96.7970, utc: -6, dst: "US" },
+      { name: "Houston, TX", lat: 29.7604, lon: -95.3698, utc: -6, dst: "US" },
+      { name: "Austin, TX", lat: 30.2672, lon: -97.7431, utc: -6, dst: "US" },
+      { name: "New York, NY", lat: 40.7128, lon: -74.0060, utc: -5, dst: "US" },
+      { name: "Chicago, IL", lat: 41.8781, lon: -87.6298, utc: -6, dst: "US" },
+      { name: "Los Angeles, CA", lat: 34.0522, lon: -118.2437, utc: -8, dst: "US" },
+      { name: "San Francisco, CA", lat: 37.7749, lon: -122.4194, utc: -8, dst: "US" },
+      { name: "Seattle, WA", lat: 47.6062, lon: -122.3321, utc: -8, dst: "US" },
+      { name: "Denver, CO", lat: 39.7392, lon: -104.9903, utc: -7, dst: "US" },
+      { name: "Phoenix, AZ", lat: 33.4484, lon: -112.0740, utc: -7, dst: "NONE" },
+      { name: "Atlanta, GA", lat: 33.7490, lon: -84.3880, utc: -5, dst: "US" },
+      { name: "Miami, FL", lat: 25.7617, lon: -80.1918, utc: -5, dst: "US" },
+      { name: "Washington, DC", lat: 38.9072, lon: -77.0369, utc: -5, dst: "US" },
+      { name: "Dearborn, MI", lat: 42.3223, lon: -83.1763, utc: -5, dst: "US" },
+      { name: "Toronto, Canada", lat: 43.6532, lon: -79.3832, utc: -5, dst: "US" },
+      { name: "Vancouver, Canada", lat: 49.2827, lon: -123.1207, utc: -8, dst: "US" },
+      { name: "London, UK", lat: 51.5072, lon: -0.1276, utc: 0, dst: "EU" },
+      { name: "Paris, France", lat: 48.8566, lon: 2.3522, utc: 1, dst: "EU" },
+      { name: "Berlin, Germany", lat: 52.5200, lon: 13.4050, utc: 1, dst: "EU" },
+      { name: "Amsterdam, Netherlands", lat: 52.3676, lon: 4.9041, utc: 1, dst: "EU" },
+      { name: "Madrid, Spain", lat: 40.4168, lon: -3.7038, utc: 1, dst: "EU" },
+      { name: "Rome, Italy", lat: 41.9028, lon: 12.4964, utc: 1, dst: "EU" },
+      { name: "Istanbul, Turkey", lat: 41.0082, lon: 28.9784, utc: 3, dst: "NONE" },
+      { name: "Mecca, Saudi Arabia", lat: 21.4225, lon: 39.8262, utc: 3, dst: "NONE" },
+      { name: "Medina, Saudi Arabia", lat: 24.4672, lon: 39.6024, utc: 3, dst: "NONE" },
+      { name: "Riyadh, Saudi Arabia", lat: 24.7136, lon: 46.6753, utc: 3, dst: "NONE" },
+      { name: "Dubai, UAE", lat: 25.2048, lon: 55.2708, utc: 4, dst: "NONE" },
+      { name: "Doha, Qatar", lat: 25.2854, lon: 51.5310, utc: 3, dst: "NONE" },
+      { name: "Kuwait City, Kuwait", lat: 29.3759, lon: 47.9774, utc: 3, dst: "NONE" },
+      { name: "Amman, Jordan", lat: 31.9454, lon: 35.9284, utc: 3, dst: "NONE" },
+      { name: "Jerusalem", lat: 31.7683, lon: 35.2137, utc: 2, dst: "EU" },
+      { name: "Baghdad, Iraq", lat: 33.3152, lon: 44.3661, utc: 3, dst: "NONE" },
+      { name: "Tehran, Iran", lat: 35.6892, lon: 51.3890, utc: 3.5, dst: "NONE" },
+      { name: "Cairo, Egypt", lat: 30.0444, lon: 31.2357, utc: 2, dst: "NONE" },
+      { name: "Casablanca, Morocco", lat: 33.5731, lon: -7.5898, utc: 1, dst: "NONE" },
+      { name: "Karachi, Pakistan", lat: 24.8607, lon: 67.0011, utc: 5, dst: "NONE" },
+      { name: "Lahore, Pakistan", lat: 31.5204, lon: 74.3587, utc: 5, dst: "NONE" },
+      { name: "New Delhi, India", lat: 28.6139, lon: 77.2090, utc: 5.5, dst: "NONE" },
+      { name: "Mumbai, India", lat: 19.0760, lon: 72.8777, utc: 5.5, dst: "NONE" },
+      { name: "Dhaka, Bangladesh", lat: 23.8103, lon: 90.4125, utc: 6, dst: "NONE" },
+      { name: "Kuala Lumpur, Malaysia", lat: 3.1390, lon: 101.6869, utc: 8, dst: "NONE" },
+      { name: "Singapore", lat: 1.3521, lon: 103.8198, utc: 8, dst: "NONE" },
+      { name: "Jakarta, Indonesia", lat: -6.2088, lon: 106.8456, utc: 7, dst: "NONE" },
+      { name: "Tokyo, Japan", lat: 35.6762, lon: 139.6503, utc: 9, dst: "NONE" },
+      { name: "Sydney, Australia", lat: -33.8688, lon: 151.2093, utc: 10, dst: "AU" }
     ];
 
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
     const DAY_HOURS_ARABIC = [
-      { ar: "الشُّرُوق", en: "Al-Shuruq" },
-      { ar: "البُكُور", en: "Al-Bukur" },
-      { ar: "الغُدْوَة", en: "Al-Ghudwah" },
-      { ar: "الضُّحَى", en: "Al-Duha" },
-      { ar: "الهَاجِرَة", en: "Al-Hajirah" },
-      { ar: "الظَّهِيرَة", en: "Al-Dhahirah" },
-      { ar: "الرَّوَاح", en: "Al-Rawah" },
-      { ar: "العَصْر", en: "Al-'Asr" },
-      { ar: "القَصْر", en: "Al-Qasr" },
-      { ar: "الأَصِيل", en: "Al-Asil" },
-      { ar: "العَشِيّ", en: "Al-'Ashiyy" },
-      { ar: "الغُرُوب", en: "Al-Ghurub" }
+      { ar: "الشُّرُوق", en: "Al-Shuruq" }, { ar: "البُكُور", en: "Al-Bukur" },
+      { ar: "الغُدْوَة", en: "Al-Ghudwah" }, { ar: "الضُّحَى", en: "Al-Duha" },
+      { ar: "الهَاجِرَة", en: "Al-Hajirah" }, { ar: "الظَّهِيرَة", en: "Al-Dhahirah" },
+      { ar: "الرَّوَاح", en: "Al-Rawah" }, { ar: "العَصْر", en: "Al-'Asr" },
+      { ar: "القَصْر", en: "Al-Qasr" }, { ar: "الأَصِيل", en: "Al-Asil" },
+      { ar: "العَشِيّ", en: "Al-'Ashiyy" }, { ar: "الغُرُوب", en: "Al-Ghurub" }
     ];
 
     const NIGHT_HOURS_ARABIC = [
-      { ar: "الشَّفَق", en: "Al-Shafaq" },
-      { ar: "الغَسَق", en: "Al-Ghassaq" },
-      { ar: "العَتَمَة", en: "Al-'Atamah" },
-      { ar: "السُّدْفَة", en: "Al-Sudfah" },
-      { ar: "الفَحْمَة", en: "Al-Fahmah" },
-      { ar: "الزُّلَّة", en: "Al-Zullah" },
-      { ar: "الزُّلْفَة", en: "Al-Zulfah" },
-      { ar: "البُهْرَة", en: "Al-Buhrah" },
-      { ar: "السَّحَر", en: "Al-Sahar" },
-      { ar: "الفَجْر", en: "Al-Fajr" },
-      { ar: "الصُّبْح", en: "Al-Subh" },
-      { ar: "الصَّبَاح", en: "Al-Sabah" }
+      { ar: "الشَّفَق", en: "Al-Shafaq" }, { ar: "الغَسَق", en: "Al-Ghassaq" },
+      { ar: "العَتَمَة", en: "Al-'Atamah" }, { ar: "السُّدْفَة", en: "Al-Sudfah" },
+      { ar: "الفَحْمَة", en: "Al-Fahmah" }, { ar: "الزُّلَّة", en: "Al-Zullah" },
+      { ar: "الزُّلْفَة", en: "Al-Zulfah" }, { ar: "البُهْرَة", en: "Al-Buhrah" },
+      { ar: "السَّحَر", en: "Al-Sahar" }, { ar: "الفَجْر", en: "Al-Fajr" },
+      { ar: "الصُّبْح", en: "Al-Subh" }, { ar: "الصَّبَاح", en: "Al-Sabah" }
     ];
 
-    // =========================================================================
-    // 2. Fast O(1) Astronomical Engine (Closed-Form Asr, Zero Brute-Force Loops)
-    // =========================================================================
+    // Fast DST offset helper (pure arithmetic, zero Intl calls)
+    function getEffectiveOffsetHours(utcDate, loc) {
+      let off = loc.utc;
+      const y = utcDate.getUTCFullYear();
+      const m = utcDate.getUTCMonth(); // 0..11
+      const d = utcDate.getUTCDate();
+      if (loc.dst === "US") {
+        // 2nd Sunday in March to 1st Sunday in November
+        const march1 = new Date(Date.UTC(y, 2, 1)).getUTCDay();
+        const dstStart = 14 - ((march1 + 6) % 7);
+        const nov1 = new Date(Date.UTC(y, 10, 1)).getUTCDay();
+        const dstEnd = 7 - ((nov1 + 6) % 7);
+        if ((m > 2 && m < 10) || (m === 2 && d >= dstStart) || (m === 10 && d < dstEnd)) off += 1;
+      } else if (loc.dst === "EU") {
+        const march31 = new Date(Date.UTC(y, 2, 31)).getUTCDay();
+        const dstStart = 31 - march31;
+        const oct31 = new Date(Date.UTC(y, 9, 31)).getUTCDay();
+        const dstEnd = 31 - oct31;
+        if ((m > 2 && m < 9) || (m === 2 && d >= dstStart) || (m === 9 && d < dstEnd)) off += 1;
+      } else if (loc.dst === "AU") {
+        if (m < 3 || m > 9) off += 1;
+      }
+      return off;
+    }
+
+    function toShiftedDate(utcDate, offsetHours) {
+      return new Date(utcDate.getTime() + offsetHours * 3600000);
+    }
+
+    function formatClockTime(utcDate, offsetHours) {
+      if (!utcDate || isNaN(utcDate.getTime())) return "--:--";
+      const s = toShiftedDate(utcDate, offsetHours);
+      let h = s.getUTCHours();
+      const m = s.getUTCMinutes();
+      const ampm = h >= 12 ? "PM" : "AM";
+      h = h % 12 || 12;
+      return `${h}:${m < 10 ? "0" + m : m} ${ampm}`;
+    }
+
+    function formatClockDate(utcDate, offsetHours) {
+      const s = toShiftedDate(utcDate, offsetHours);
+      return `${MONTHS[s.getUTCMonth()]} ${s.getUTCDate()}, ${s.getUTCFullYear()}`;
+    }
+
+    function dateToCanvasAngle(utcDate, offsetHours) {
+      const s = toShiftedDate(utcDate, offsetHours);
+      const hrs = s.getUTCHours() + s.getUTCMinutes() / 60 + s.getUTCSeconds() / 3600;
+      return -Math.PI / 2 + ((hrs - 12.0) / 24.0) * (2 * Math.PI);
+    }
+
+    // Fast O(1) Solar & Lunar Engine
     const Astro = (() => {
-      const PI = Math.PI;
-      const rad = PI / 180;
-      const dayMs = 86400000;
-      const J1970 = 2440588;
-      const J2000 = 2451545;
-      const e = rad * 23.4397;
-
-      const toJulian = (date) => date.valueOf() / dayMs - 0.5 + J1970;
+      const PI = Math.PI, rad = PI / 180, dayMs = 86400000, J1970 = 2440588, J2000 = 2451545, e = rad * 23.4397;
+      const toDays = (d) => d.valueOf() / dayMs - 0.5 + J1970 - J2000;
       const fromJulian = (j) => new Date((j + 0.5 - J1970) * dayMs);
-      const toDays = (date) => toJulian(date) - J2000;
-
       const rightAscension = (l, b) => Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
       const declination = (l, b) => Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
-      const azimuth = (H, phi, dec) => Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
       const altitude = (H, phi, dec) => Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
       const siderealTime = (d, lw) => rad * (280.16 + 360.9856235 * d) - lw;
-
       const solarMeanAnomaly = (d) => rad * (357.5291 + 0.98560028 * d);
       const eclipticLongitude = (M) => M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + rad * 102.9372 + PI;
 
       function sunCoords(d) {
-        const M = solarMeanAnomaly(d);
-        const L = eclipticLongitude(M);
+        const M = solarMeanAnomaly(d), L = eclipticLongitude(M);
         return { dec: declination(L, 0), ra: rightAscension(L, 0) };
       }
 
@@ -297,113 +257,60 @@
       const approxTransit = (Ht, lw, n) => J0 + (Ht + lw) / (2 * PI) + n;
       const solarTransitJ = (ds, M, L) => J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
       const hourAngle = (h, phi, d) => Math.acos(Math.max(-1, Math.min(1, (Math.sin(h) - Math.sin(phi) * Math.sin(d)) / (Math.cos(phi) * Math.cos(d)))));
-
-      function getSetJ(h, lw, phi, dec, n, M, L) {
-        const w = hourAngle(h, phi, dec);
-        const a = approxTransit(w, lw, n);
-        return solarTransitJ(a, M, L);
-      }
+      const getSetJ = (h, lw, phi, dec, n, M, L) => solarTransitJ(approxTransit(hourAngle(h, phi, dec), lw, n), M, L);
 
       function getSunTimes(date, lat, lon) {
-        const lw = rad * -lon;
-        const phi = rad * lat;
-        const d = toDays(date);
-        const n = julianCycle(d, lw);
-        const ds = approxTransit(0, lw, n);
-        const M = solarMeanAnomaly(ds);
-        const L = eclipticLongitude(M);
-        const dec = declination(L, 0);
-        const Jnoon = solarTransitJ(ds, M, L);
-
-        const calcPair = (angleRad) => {
-          const Jset = getSetJ(angleRad, lw, phi, dec, n, M, L);
-          const Jrise = Jnoon - (Jset - Jnoon);
-          return [fromJulian(Jrise), fromJulian(Jset)];
-        };
-
-        const [sunrise, sunset] = calcPair(-0.833 * rad);
-        const [fajr, isha] = calcPair(-15.0 * rad);
-
-        // Exact O(1) closed-form Shafi'i Asr altitude (shadow = 1x object + noon shadow)
+        const lw = rad * -lon, phi = rad * lat, d = toDays(date), n = julianCycle(d, lw);
+        const ds = approxTransit(0, lw, n), M = solarMeanAnomaly(ds), L = eclipticLongitude(M);
+        const dec = declination(L, 0), Jnoon = solarTransitJ(ds, M, L);
+        const pair = (ang) => { const Jset = getSetJ(ang, lw, phi, dec, n, M, L); return [fromJulian(Jnoon - (Jset - Jnoon)), fromJulian(Jset)]; };
+        const [sunrise, sunset] = pair(-0.833 * rad);
+        const [fajr, isha] = pair(-15.0 * rad);
         const noonAlt = Math.max(0.01, PI / 2 - Math.abs(phi - dec));
         const asrAlt = Math.atan(1.0 / (1.0 + 1.0 / Math.tan(noonAlt)));
         const asr = fromJulian(getSetJ(asrAlt, lw, phi, dec, n, M, L));
-
         return { solarNoon: fromJulian(Jnoon), sunrise, asr, sunset, fajr, isha };
       }
 
       function moonCoords(d) {
-        const L = rad * (218.316 + 13.176396 * d);
-        const M = rad * (134.963 + 13.064993 * d);
-        const F = rad * (93.272 + 13.229350 * d);
-        const l = L + rad * 6.289 * Math.sin(M);
-        const b = rad * 5.128 * Math.sin(F);
-        const dt = 385001 - 20905 * Math.cos(M);
+        const L = rad * (218.316 + 13.176396 * d), M = rad * (134.963 + 13.064993 * d), F = rad * (93.272 + 13.229350 * d);
+        const l = L + rad * 6.289 * Math.sin(M), b = rad * 5.128 * Math.sin(F), dt = 385001 - 20905 * Math.cos(M);
         return { ra: rightAscension(l, b), dec: declination(l, b), dist: dt };
       }
 
-      function getMoonPosition(date, lat, lon) {
-        const lw = rad * -lon;
-        const phi = rad * lat;
-        const d = toDays(date);
-        const c = moonCoords(d);
+      function getMoonAlt(date, lat, lon) {
+        const lw = rad * -lon, phi = rad * lat, d = toDays(date), c = moonCoords(d);
         const H = siderealTime(d, lw) - c.ra;
         let h = altitude(H, phi, c.dec);
-        h = h + rad * 0.017 / Math.tan(h + rad * 10.26 / (h + rad * 5.10));
-        return { azimuth: azimuth(H, phi, c.dec), altitude: h };
+        return h + rad * 0.017 / Math.tan(h + rad * 10.26 / (h + rad * 5.10));
       }
 
       function getMoonIllumination(date) {
-        const d = toDays(date);
-        const s = sunCoords(d);
-        const m = moonCoords(d);
-        const sdist = 149598000;
+        const d = toDays(date), s = sunCoords(d), m = moonCoords(d), sdist = 149598000;
         const phi = Math.acos(Math.sin(s.dec) * Math.sin(m.dec) + Math.cos(s.dec) * Math.cos(m.dec) * Math.cos(s.ra - m.ra));
         const inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
-        const angle = Math.atan2(
-          Math.cos(s.dec) * Math.sin(s.ra - m.ra),
-          Math.sin(s.dec) * Math.cos(m.dec) - Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra)
-        );
-        return {
-          fraction: (1 + Math.cos(inc)) / 2,
-          phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI,
-        };
+        const angle = Math.atan2(Math.cos(s.dec) * Math.sin(s.ra - m.ra), Math.sin(s.dec) * Math.cos(m.dec) - Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra));
+        return { fraction: (1 + Math.cos(inc)) / 2, phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI };
       }
 
       function getMoonTimes(date, lat, lon) {
-        const t = new Date(date);
-        t.setUTCHours(0, 0, 0, 0);
+        const t = new Date(date); t.setUTCHours(0, 0, 0, 0);
         const hc = 0.133 * rad;
-        let h0 = getMoonPosition(t, lat, lon).altitude - hc;
-        let rise = null;
-        let set = null;
-
+        let h0 = getMoonAlt(t, lat, lon) - hc, rise = null, set = null;
         for (let i = 1; i <= 24; i += 2) {
-          const h1 = getMoonPosition(new Date(t.valueOf() + (i * dayMs) / 24), lat, lon).altitude - hc;
-          const h2 = getMoonPosition(new Date(t.valueOf() + ((i + 1) * dayMs) / 24), lat, lon).altitude - hc;
-          const a = (h0 + h2) / 2 - h1;
-          const b = (h2 - h0) / 2;
-          const xe = -b / (2 * a);
-          const ye = (a * xe + b) * xe + h1;
-          const d = b * b - 4 * a * h1;
+          const h1 = getMoonAlt(new Date(t.valueOf() + (i * dayMs) / 24), lat, lon) - hc;
+          const h2 = getMoonAlt(new Date(t.valueOf() + ((i + 1) * dayMs) / 24), lat, lon) - hc;
+          const a = (h0 + h2) / 2 - h1, b = (h2 - h0) / 2, xe = -b / (2 * a), ye = (a * xe + b) * xe + h1, d = b * b - 4 * a * h1;
           let roots = 0, x1 = 0, x2 = 0;
-
           if (d >= 0) {
             const dx = Math.sqrt(d) / (Math.abs(a) * 2);
-            x1 = xe - dx;
-            x2 = xe + dx;
+            x1 = xe - dx; x2 = xe + dx;
             if (Math.abs(x1) <= 1) roots++;
             if (Math.abs(x2) <= 1) roots++;
             if (x1 < -1) x1 = x2;
           }
-
-          if (roots === 1) {
-            if (h0 < 0) rise = i + x1;
-            else set = i + x1;
-          } else if (roots === 2) {
-            rise = i + (ye < 0 ? x2 : x1);
-            set = i + (ye < 0 ? x1 : x2);
-          }
+          if (roots === 1) { if (h0 < 0) rise = i + x1; else set = i + x1; }
+          else if (roots === 2) { rise = i + (ye < 0 ? x2 : x1); set = i + (ye < 0 ? x1 : x2); }
           if (rise && set) break;
           h0 = h2;
         }
@@ -416,12 +323,9 @@
       return { getSunTimes, getMoonIllumination, getMoonTimes };
     })();
 
-    // =========================================================================
-    // 3. State, Offline Persistence & Time Offset Management
-    // =========================================================================
+    // UI & Persistence
     const citySelect = document.getElementById("citySelect");
     const tickModeSelect = document.getElementById("tickModeSelect");
-
     CITIES.forEach((c, idx) => {
       const opt = document.createElement("option");
       opt.value = idx;
@@ -429,111 +333,39 @@
       citySelect.appendChild(opt);
     });
 
-    // Restore saved user settings across power outages
     const savedCityIdx = localStorage.getItem("prayerClock_cityIdx");
-    if (savedCityIdx !== null && CITIES[savedCityIdx]) {
-      citySelect.value = savedCityIdx;
-    }
+    if (savedCityIdx !== null && CITIES[savedCityIdx]) citySelect.value = savedCityIdx;
     const savedTickMode = localStorage.getItem("prayerClock_tickMode");
-    if (savedTickMode) {
-      tickModeSelect.value = savedTickMode;
-    }
+    if (savedTickMode) tickModeSelect.value = savedTickMode;
 
-    // Offset in ms between real/system clock and user-adjusted clock (for offline rooms without RTC)
     let timeOffsetMs = Number(localStorage.getItem("prayerClock_timeOffsetMs") || 0);
     let cachedDayKey = "";
     let cachedAstroData = null;
 
-    function getEffectiveNow() {
-      return new Date(Date.now() + timeOffsetMs);
-    }
-
-    function getZonedParts(date, timeZone) {
-      const fmt = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      });
-      const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
-      const h = parseInt(parts.hour, 10) % 24;
-      const m = parseInt(parts.minute, 10);
-      const s = parseInt(parts.second, 10);
-      return {
-        year: parseInt(parts.year, 10),
-        month: parseInt(parts.month, 10),
-        day: parseInt(parts.day, 10),
-        hoursDecimal: h + m / 60 + s / 3600,
-      };
-    }
-
-    function formatZonedTime(date, timeZone) {
-      if (!date || isNaN(date.getTime())) return "--:--";
-      return new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      }).format(date);
-    }
-
-    function formatZonedDate(date, timeZone) {
-      return new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      }).format(date);
-    }
-
-    const hoursToCanvasAngle = (hoursDecimal) => -Math.PI / 2 + ((hoursDecimal - 12.0) / 24.0) * (2 * Math.PI);
-    const dateToCanvasAngle = (date, timeZone) => hoursToCanvasAngle(getZonedParts(date, timeZone).hoursDecimal);
+    const getEffectiveNow = () => new Date(Date.now() + timeOffsetMs);
 
     function drawTickMark(ctx, cx, cy, R, angle, isMajor, strokeColor) {
       const innerR = R * (isMajor ? 0.942 : 0.964);
-      const lw = isMajor ? 2.6 : 1.5;
-      const cosA = Math.cos(angle);
-      const sinA = Math.sin(angle);
-
-      ctx.beginPath();
-      ctx.moveTo(cx + innerR * cosA, cy + innerR * sinA);
-      ctx.lineTo(cx + R * cosA, cy + R * sinA);
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = lw + 2;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(cx + innerR * cosA, cy + innerR * sinA);
-      ctx.lineTo(cx + R * cosA, cy + R * sinA);
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = lw;
-      ctx.stroke();
+      const lw = isMajor ? 2.5 : 1.5;
+      const cosA = Math.cos(angle), sinA = Math.sin(angle);
+      ctx.beginPath(); ctx.moveTo(cx + innerR * cosA, cy + innerR * sinA); ctx.lineTo(cx + R * cosA, cy + R * sinA);
+      ctx.strokeStyle = "#0f172a"; ctx.lineWidth = lw + 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx + innerR * cosA, cy + innerR * sinA); ctx.lineTo(cx + R * cosA, cy + R * sinA);
+      ctx.strokeStyle = strokeColor; ctx.lineWidth = lw; ctx.stroke();
     }
 
-    // Fast, zero-blur crisp radial label (no shadowBlur CPU overhead on Pi Zero)
     function drawRadialDialLabel(ctx, cx, cy, R, angle, text, isDaylight, fontSpec) {
       const labelRadius = R * 0.855;
-      const lx = cx + labelRadius * Math.cos(angle);
-      const ly = cy + labelRadius * Math.sin(angle);
-
       ctx.save();
-      ctx.translate(lx, ly);
+      ctx.translate(cx + labelRadius * Math.cos(angle), cy + labelRadius * Math.sin(angle));
       let rot = angle;
       if (Math.cos(angle) < 0) rot += Math.PI;
       ctx.rotate(rot);
-
       ctx.font = fontSpec;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-
-      // Fast 1px contrast backing instead of expensive Gaussian shadowBlur
-      ctx.fillStyle = isDaylight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 15, 25, 0.9)";
+      ctx.fillStyle = isDaylight ? "rgba(255,255,255,0.85)" : "rgba(11,15,25,0.9)";
       ctx.fillText(text, 1, 1);
-
       ctx.fillStyle = isDaylight ? "#0f172a" : "#f8fafc";
       ctx.fillText(text, 0, 0);
       ctx.restore();
@@ -541,103 +373,72 @@
 
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#1a1a2e";
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#1a1a2e"; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = "#e2e8f0"; ctx.stroke();
 
-      const isWaxing = phase <= 0.5;
-      const steps = 48;
+      const isWaxing = phase <= 0.5, steps = 36;
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
-        const theta = -Math.PI / 2 + (i / steps) * Math.PI;
-        const px = x + (isWaxing ? 1 : -1) * radius * Math.cos(theta);
-        const py = y + radius * Math.sin(theta);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        const t = -Math.PI / 2 + (i / steps) * Math.PI;
+        const px = x + (isWaxing ? 1 : -1) * radius * Math.cos(t), py = y + radius * Math.sin(t);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       const k = 1.0 - 2.0 * fraction;
       for (let i = steps; i >= 0; i--) {
-        const theta = -Math.PI / 2 + (i / steps) * Math.PI;
-        const px = x + (isWaxing ? 1 : -1) * (radius * k) * Math.cos(theta);
-        const py = y + radius * Math.sin(theta);
-        ctx.lineTo(px, py);
+        const t = -Math.PI / 2 + (i / steps) * Math.PI;
+        ctx.lineTo(x + (isWaxing ? 1 : -1) * (radius * k) * Math.cos(t), y + radius * Math.sin(t));
       }
-      ctx.closePath();
-      ctx.fillStyle = "#f5f3ce";
-      ctx.fill();
+      ctx.closePath(); ctx.fillStyle = "#f5f3ce"; ctx.fill();
       ctx.restore();
     }
 
     function drawClock() {
       const canvas = document.getElementById("clockCanvas");
       const ctx = canvas.getContext("2d");
-      const W = canvas.width;
-      const H = canvas.height;
-      const cx = W / 2;
-      const cy = H / 2;
-      const R = 315;
-
-      ctx.clearRect(0, 0, W, H);
+      const cx = canvas.width / 2, cy = canvas.height / 2, R = 285;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       const now = getEffectiveNow();
       const loc = CITIES[citySelect.value] || CITIES[0];
-      const { lat, lon, tz, name } = loc;
-      const tickMode = tickModeSelect.value;
-      const isSeasonalMode = tickMode.startsWith("seasonal_");
-      const zonedNow = getZonedParts(now, tz);
+      const offsetHours = getEffectiveOffsetHours(now, loc);
+      const shiftedNow = toShiftedDate(now, offsetHours);
+      const y = shiftedNow.getUTCFullYear(), m = shiftedNow.getUTCMonth(), d = shiftedNow.getUTCDate();
 
-      // Cache daily astronomical calculations so periodic ticks take < 2ms
-      const dayKey = `${name}_${zonedNow.year}-${zonedNow.month}-${zonedNow.day}`;
+      const dayKey = `${loc.name}_${y}-${m}-${d}`;
       if (dayKey !== cachedDayKey) {
-        const refMidday = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day, 12, 0, 0) - lon * 240000);
-        const prevMidday = new Date(refMidday.getTime() - 86400000);
-        const nextMidday = new Date(refMidday.getTime() + 86400000);
-
+        const refMidday = new Date(Date.UTC(y, m, d, 12, 0, 0) - loc.lon * 240000);
         cachedAstroData = {
-          times: Astro.getSunTimes(refMidday, lat, lon),
-          prevTimes: Astro.getSunTimes(prevMidday, lat, lon),
-          nextTimes: Astro.getSunTimes(nextMidday, lat, lon),
-          moonTimes: Astro.getMoonTimes(refMidday, lat, lon),
+          times: Astro.getSunTimes(refMidday, loc.lat, loc.lon),
+          prevTimes: Astro.getSunTimes(new Date(refMidday.getTime() - 86400000), loc.lat, loc.lon),
+          nextTimes: Astro.getSunTimes(new Date(refMidday.getTime() + 86400000), loc.lat, loc.lon),
+          moonTimes: Astro.getMoonTimes(refMidday, loc.lat, loc.lon),
         };
         cachedDayKey = dayKey;
       }
 
       const { times, prevTimes, nextTimes, moonTimes } = cachedAstroData;
       const moonIllum = Astro.getMoonIllumination(now);
+      const tickMode = tickModeSelect.value;
+      const isSeasonalMode = tickMode.startsWith("seasonal_");
 
-      // 1. Base night circle (Isha to Fajr)
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.fillStyle = "#111827";
-      ctx.fill();
+      // 1. Night circle
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fillStyle = "#111827"; ctx.fill();
 
       function drawWedge(startDate, endDate, color, label) {
         if (!startDate || !endDate || isNaN(startDate) || isNaN(endDate)) return;
-        const aStart = dateToCanvasAngle(startDate, tz);
-        const aEnd = dateToCanvasAngle(endDate, tz);
+        const aStart = dateToCanvasAngle(startDate, offsetHours);
+        const aEnd = dateToCanvasAngle(endDate, offsetHours);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, aStart, aEnd, false); ctx.closePath();
+        ctx.fillStyle = color; ctx.globalAlpha = 0.88; ctx.fill(); ctx.globalAlpha = 1.0;
 
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, R, aStart, aEnd, false);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.88;
-        ctx.fill();
-        ctx.globalAlpha = 1.0;
-
-        const labelR = R + 42;
-        const lx = cx + labelR * Math.cos(aStart);
-        const ly = cy + labelR * Math.sin(aStart);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13.5px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        const labelR = R + 40;
+        const lx = cx + labelR * Math.cos(aStart), ly = cy + labelR * Math.sin(aStart);
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(label, lx, ly - 8);
-        ctx.fillText(formatZonedTime(startDate, tz), lx, ly + 9);
+        ctx.fillText(formatClockTime(startDate, offsetHours), lx, ly + 8);
       }
 
       drawWedge(times.fajr, times.sunrise, "#87CEFA", "Fajr");
@@ -647,29 +448,22 @@
       drawWedge(times.sunset, times.isha, "#1E3A8A", "Maghrib");
 
       if (times.isha && !isNaN(times.isha)) {
-        const ishaAngle = dateToCanvasAngle(times.isha, tz);
-        const lx = cx + (R + 42) * Math.cos(ishaAngle);
-        const ly = cy + (R + 42) * Math.sin(ishaAngle);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13.5px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+        const ishaAngle = dateToCanvasAngle(times.isha, offsetHours);
+        const lx = cx + (R + 40) * Math.cos(ishaAngle), ly = cy + (R + 40) * Math.sin(ishaAngle);
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("Isha", lx, ly - 8);
-        ctx.fillText(formatZonedTime(times.isha, tz), lx, ly + 9);
+        ctx.fillText(formatClockTime(times.isha, offsetHours), lx, ly + 8);
       }
 
-      // 2. Inner Lunar Orbit & Visibility Arc
+      // 2. Inner Lunar Orbit & Phase
       const moonOrbitR = R * 0.46;
       if (moonTimes.rise && moonTimes.set) {
-        const riseAngle = dateToCanvasAngle(moonTimes.rise, tz);
-        const setAngle = dateToCanvasAngle(moonTimes.set, tz);
+        const riseAngle = dateToCanvasAngle(moonTimes.rise, offsetHours);
+        const setAngle = dateToCanvasAngle(moonTimes.set, offsetHours);
         ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, moonOrbitR, riseAngle, setAngle, false);
-        ctx.strokeStyle = "#cbd5e1";
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([7, 6]);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, moonOrbitR, riseAngle, setAngle, false);
+        ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2.2; ctx.setLineDash([6, 5]); ctx.stroke();
         ctx.restore();
 
         let span = setAngle - riseAngle;
@@ -678,199 +472,125 @@
         drawMoonPhase(ctx, cx + moonOrbitR * Math.cos(transitAngle), cy + moonOrbitR * Math.sin(transitAngle), R * 0.055, moonIllum.fraction, moonIllum.phase);
       }
 
-      // 3. Outer Rim & Perimeter Tick Marks
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = "#e5e7eb";
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+      // 3. Outer Rim & Tick Marks
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 2; ctx.stroke();
 
       let subtitleExtra = "";
       const hasInnerLabels = tickMode === "seasonal_arabic" || tickMode === "seasonal_time";
 
       if (isSeasonalMode && times.sunrise && times.sunset && nextTimes.sunrise) {
-        const dayStartMs = times.sunrise.getTime();
-        const dayEndMs = times.sunset.getTime();
-        const nextSunriseMs = nextTimes.sunrise.getTime();
-        const dayHourMs = (dayEndMs - dayStartMs) / 12;
-        const nightHourMs = (nextSunriseMs - dayEndMs) / 12;
-
-        const arabicFont = "bold 13px 'Geeza Pro', 'Amiri', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif";
-        const timeFont = "bold 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        const dayStartMs = times.sunrise.getTime(), dayEndMs = times.sunset.getTime(), nextSunriseMs = nextTimes.sunrise.getTime();
+        const dayHourMs = (dayEndMs - dayStartMs) / 12, nightHourMs = (nextSunriseMs - dayEndMs) / 12;
 
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayStartMs + i * dayHourMs);
-          const tickAngle = dateToCanvasAngle(tickTime, tz);
+          const tickAngle = dateToCanvasAngle(tickTime, offsetHours);
           drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#fde047");
-
           if (tickMode === "seasonal_arabic") {
-            const midAngle = dateToCanvasAngle(new Date(dayStartMs + (i + 0.5) * dayHourMs), tz);
-            drawRadialDialLabel(ctx, cx, cy, R, midAngle, DAY_HOURS_ARABIC[i].ar, true, arabicFont);
+            drawRadialDialLabel(ctx, cx, cy, R, dateToCanvasAngle(new Date(dayStartMs + (i + 0.5) * dayHourMs), offsetHours), DAY_HOURS_ARABIC[i].ar, true, "bold 12px sans-serif");
           } else if (tickMode === "seasonal_time") {
-            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, formatZonedTime(tickTime, tz), true, timeFont);
+            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, formatClockTime(tickTime, offsetHours), true, "bold 10px sans-serif");
           }
         }
 
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayEndMs + i * nightHourMs);
-          const tickAngle = dateToCanvasAngle(tickTime, tz);
+          const tickAngle = dateToCanvasAngle(tickTime, offsetHours);
           drawTickMark(ctx, cx, cy, R, tickAngle, i % 3 === 0, "#93c5fd");
-
           if (tickMode === "seasonal_arabic") {
-            const midAngle = dateToCanvasAngle(new Date(dayEndMs + (i + 0.5) * nightHourMs), tz);
-            drawRadialDialLabel(ctx, cx, cy, R, midAngle, NIGHT_HOURS_ARABIC[i].ar, false, arabicFont);
+            drawRadialDialLabel(ctx, cx, cy, R, dateToCanvasAngle(new Date(dayEndMs + (i + 0.5) * nightHourMs), offsetHours), NIGHT_HOURS_ARABIC[i].ar, false, "bold 12px sans-serif");
           } else if (tickMode === "seasonal_time") {
-            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, formatZonedTime(tickTime, tz), false, timeFont);
+            drawRadialDialLabel(ctx, cx, cy, R, tickAngle, formatClockTime(tickTime, offsetHours), false, "bold 10px sans-serif");
           }
         }
 
         const nowMs = now.getTime();
         let activeArabicHour = null;
-        if (nowMs >= dayStartMs && nowMs < dayEndMs) {
-          activeArabicHour = DAY_HOURS_ARABIC[Math.min(11, Math.floor((nowMs - dayStartMs) / dayHourMs))];
-        } else if (nowMs >= dayEndMs && nowMs < nextSunriseMs) {
-          activeArabicHour = NIGHT_HOURS_ARABIC[Math.min(11, Math.floor((nowMs - dayEndMs) / nightHourMs))];
-        } else if (prevTimes.sunset && nowMs < dayStartMs) {
-          const prevNightHourMs = (dayStartMs - prevTimes.sunset.getTime()) / 12;
-          activeArabicHour = NIGHT_HOURS_ARABIC[Math.max(0, Math.min(11, Math.floor((nowMs - prevTimes.sunset.getTime()) / prevNightHourMs)))];
+        if (nowMs >= dayStartMs && nowMs < dayEndMs) activeArabicHour = DAY_HOURS_ARABIC[Math.min(11, Math.floor((nowMs - dayStartMs) / dayHourMs))];
+        else if (nowMs >= dayEndMs && nowMs < nextSunriseMs) activeArabicHour = NIGHT_HOURS_ARABIC[Math.min(11, Math.floor((nowMs - dayEndMs) / nightHourMs))];
+        else if (prevTimes.sunset && nowMs < dayStartMs) {
+          const prevNightMs = (dayStartMs - prevTimes.sunset.getTime()) / 12;
+          activeArabicHour = NIGHT_HOURS_ARABIC[Math.max(0, Math.min(11, Math.floor((nowMs - prevTimes.sunset.getTime()) / prevNightMs)))];
         }
 
-        const dayMins = Math.round(dayHourMs / 60000);
-        const nightMins = Math.round(nightHourMs / 60000);
-        const currentHourStr = (tickMode === "seasonal_arabic" && activeArabicHour)
-          ? ` | Current Hour: ${activeArabicHour.ar} (${activeArabicHour.en})`
-          : "";
-        subtitleExtra = `<br/>Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
+        const currentHourStr = (tickMode === "seasonal_arabic" && activeArabicHour) ? ` | Current: ${activeArabicHour.ar} (${activeArabicHour.en})` : "";
+        subtitleExtra = `<br/>Day 1/12th: ${Math.round(dayHourMs / 60000)}m · Night 1/12th: ${Math.round(nightHourMs / 60000)}m${currentHourStr}`;
       } else {
         for (let h = 0; h < 24; h++) {
-          drawTickMark(ctx, cx, cy, R, hoursToCanvasAngle(h), h % 3 === 0, "#f8fafc");
+          drawTickMark(ctx, cx, cy, R, -Math.PI / 2 + ((h - 12.0) / 24.0) * (2 * Math.PI), h % 3 === 0, "#f8fafc");
         }
       }
 
-      // 4. Sun Hand (always shown) & Sun Icon (only between Fajr and Isha)
+      // 4. Sun Hand & Sun Icon (between Fajr and Isha)
       const isSunVisible = times.fajr && times.isha && now >= times.fajr && now <= times.isha;
       const sunOrbitR = hasInnerLabels ? R * 0.72 : R * 0.85;
       const handLen = isSunVisible ? sunOrbitR : (hasInnerLabels ? R * 0.77 : R * 0.94);
-      const sunAngle = dateToCanvasAngle(now, tz);
+      const sunAngle = dateToCanvasAngle(now, offsetHours);
 
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
+      ctx.beginPath(); ctx.moveTo(cx, cy);
       ctx.lineTo(cx + handLen * Math.cos(sunAngle), cy + handLen * Math.sin(sunAngle));
-      ctx.strokeStyle = "#d97706";
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
+      ctx.strokeStyle = "#d97706"; ctx.lineWidth = 3.2; ctx.stroke();
 
       if (isSunVisible) {
-        const sx = cx + sunOrbitR * Math.cos(sunAngle);
-        const sy = cy + sunOrbitR * Math.sin(sunAngle);
-
-        ctx.beginPath();
-        ctx.arc(sx, sy, R * 0.088, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(sx, sy, R * 0.066, 0, Math.PI * 2);
-        ctx.fillStyle = "#f59e0b";
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#b45309";
-        ctx.stroke();
+        const sx = cx + sunOrbitR * Math.cos(sunAngle), sy = cy + sunOrbitR * Math.sin(sunAngle);
+        ctx.beginPath(); ctx.arc(sx, sy, R * 0.088, 0, Math.PI * 2); ctx.fillStyle = "rgba(253,224,71,0.35)"; ctx.fill();
+        ctx.beginPath(); ctx.arc(sx, sy, R * 0.066, 0, Math.PI * 2); ctx.fillStyle = "#f59e0b"; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = "#b45309"; ctx.stroke();
       }
 
-      // 5. Small Earth at the Center
+      // 5. Small Earth at Center
       const earthR = R * 0.042;
-      ctx.beginPath();
-      ctx.arc(cx, cy, earthR, 0, Math.PI * 2);
-      ctx.fillStyle = "#2563eb";
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#bfdbfe";
-      ctx.stroke();
-
+      ctx.beginPath(); ctx.arc(cx, cy, earthR, 0, Math.PI * 2);
+      ctx.fillStyle = "#2563eb"; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = "#bfdbfe"; ctx.stroke();
       ctx.fillStyle = "#16a34a";
-      ctx.beginPath();
-      ctx.ellipse(cx - earthR * 0.28, cy - earthR * 0.18, earthR * 0.38, earthR * 0.24, 0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx - earthR * 0.28, cy - earthR * 0.18, earthR * 0.38, earthR * 0.24, 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2); ctx.fill();
 
-      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}`;
-      document.getElementById("titleSub").innerHTML =
-        `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%${subtitleExtra}`;
+      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${loc.name}`;
+      document.getElementById("titleSub").innerHTML = `${formatClockDate(now, offsetHours)} | Local Time: ${formatClockTime(now, offsetHours)} | Moon Illumination: ${Math.round(moonIllum.fraction * 100)}%${subtitleExtra}`;
     }
 
-    // Event listeners with localStorage persistence
-    citySelect.addEventListener("change", () => {
-      localStorage.setItem("prayerClock_cityIdx", citySelect.value);
-      cachedDayKey = "";
-      drawClock();
+    citySelect.addEventListener("change", () => { localStorage.setItem("prayerClock_cityIdx", citySelect.value); cachedDayKey = ""; drawClock(); });
+    tickModeSelect.addEventListener("change", () => { localStorage.setItem("prayerClock_tickMode", tickModeSelect.value); drawClock(); });
+
+    // Full Screen toggle button
+    document.getElementById("fsBtn").addEventListener("click", () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else document.exitFullscreen().catch(() => {});
     });
 
-    tickModeSelect.addEventListener("change", () => {
-      localStorage.setItem("prayerClock_tickMode", tickModeSelect.value);
-      drawClock();
-    });
-
-    // Offline Date & Time adjuster UI
+    // Offline Date & Time adjuster
     const timePanel = document.getElementById("timePanel");
     document.getElementById("clockSetBtn").addEventListener("click", () => {
       const loc = CITIES[citySelect.value] || CITIES[0];
-      const parts = getZonedParts(getEffectiveNow(), loc.tz);
-      document.getElementById("manualDate").value =
-        `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-      const hrs = Math.floor(parts.hoursDecimal);
-      const mins = Math.floor((parts.hoursDecimal - hrs) * 60);
-      document.getElementById("manualTime").value =
-        `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+      const s = toShiftedDate(getEffectiveNow(), getEffectiveOffsetHours(getEffectiveNow(), loc));
+      document.getElementById("manualDate").value = `${s.getUTCFullYear()}-${String(s.getUTCMonth() + 1).padStart(2, "0")}-${String(s.getUTCDate()).padStart(2, "0")}`;
+      document.getElementById("manualTime").value = `${String(s.getUTCHours()).padStart(2, "0")}:${String(s.getUTCMinutes()).padStart(2, "0")}`;
       timePanel.classList.toggle("open");
     });
 
-    document.getElementById("closeTimeBtn").addEventListener("click", () => {
-      timePanel.classList.remove("open");
-    });
-
+    document.getElementById("closeTimeBtn").addEventListener("click", () => timePanel.classList.remove("open"));
     document.getElementById("resetSystemTimeBtn").addEventListener("click", () => {
-      timeOffsetMs = 0;
-      localStorage.removeItem("prayerClock_timeOffsetMs");
-      cachedDayKey = "";
-      timePanel.classList.remove("open");
-      drawClock();
+      timeOffsetMs = 0; localStorage.removeItem("prayerClock_timeOffsetMs"); cachedDayKey = ""; timePanel.classList.remove("open"); drawClock();
     });
 
     document.getElementById("applyTimeBtn").addEventListener("click", () => {
-      const dateVal = document.getElementById("manualDate").value;
-      const timeVal = document.getElementById("manualTime").value;
+      const dateVal = document.getElementById("manualDate").value, timeVal = document.getElementById("manualTime").value;
       if (!dateVal || !timeVal) return;
-
       const loc = CITIES[citySelect.value] || CITIES[0];
-      const [y, m, d] = dateVal.split("-").map(Number);
-      const [hh, mm] = timeVal.split(":").map(Number);
-
-      // Compute exact offset so getZonedParts matches the entered local date & time in loc.tz
+      const [y, m, d] = dateVal.split("-").map(Number), [hh, mm] = timeVal.split(":").map(Number);
       const guessUtc = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
-      const actualParts = getZonedParts(guessUtc, loc.tz);
-      const actualLocalAsUtc = Date.UTC(
-        actualParts.year, actualParts.month - 1, actualParts.day,
-        Math.floor(actualParts.hoursDecimal),
-        Math.round((actualParts.hoursDecimal % 1) * 60), 0
-      );
-      const targetLocalAsUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
-      const targetRealUtc = guessUtc.getTime() + (targetLocalAsUtc - actualLocalAsUtc);
-
+      const off = getEffectiveOffsetHours(guessUtc, loc);
+      const targetRealUtc = Date.UTC(y, m - 1, d, hh, mm, 0) - off * 3600000;
       timeOffsetMs = targetRealUtc - Date.now();
       localStorage.setItem("prayerClock_timeOffsetMs", String(timeOffsetMs));
-      cachedDayKey = "";
-      timePanel.classList.remove("open");
-      drawClock();
+      cachedDayKey = ""; timePanel.classList.remove("open"); drawClock();
     });
 
-    // Render once page settles, then update every 30 seconds (gentle on Pi Zero W CPU)
-    window.addEventListener("load", () => {
-      drawClock();
-      setInterval(drawClock, 30000);
-    });
+    drawClock();
+    setInterval(drawClock, 30000);
   </script>
 </body>
 </html>
