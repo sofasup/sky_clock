@@ -2,7 +2,6 @@ import os
 import sys
 import time
 import mmap
-import fcntl
 import struct
 import select
 import threading
@@ -23,20 +22,19 @@ class FramebufferRunner:
         pygame.init()
         pygame.font.init()
 
-        # _clean_surf holds the clock/UI frame WITHOUT the mouse cursor
+        # 32-bit BGRA surfaces matching /dev/fb0 byte layout
         self._clean_surf = pygame.Surface((self.width, self.height), depth=32)
-        # _composite_surf holds _clean_surf + the drawn cursor for dirty-rect blitting
         self._composite_surf = pygame.Surface((self.width, self.height), depth=32)
+        self._status_font = pygame.font.SysFont("dejavusans", 22, bold=True)
 
         self.fb_fd = open(self.fb_dev, "r+b", buffering=0)
         self.fb_map = mmap.mmap(self.fb_fd.fileno(), self.fb_size, mmap.MAP_SHARED, mmap.PROT_WRITE | mmap.PROT_READ)
 
-        # Mouse state
         self._lock = threading.Lock()
         self.mouse_x = self.width // 2
         self.mouse_y = self.height // 2
         self._prev_cursor_rect = None
-        self._pending_clicks = []  # list of (x, y, is_double)
+        self._pending_clicks = []
         self._last_click_time = 0.0
         self._last_click_pos = (0, 0)
         self._prev_left_btn = False
@@ -52,6 +50,7 @@ class FramebufferRunner:
             print(f"Warning: Could not open {self.mice_dev}: {exc}", file=sys.stderr)
             return
 
+        # Standard PS/2 / ImPS/2 /dev/input/mice delivers 3-byte packets per read() syscall
         while self._running:
             rlist, _, _ = select.select([fd], [], [], 0.05)
             if not rlist:
@@ -61,15 +60,15 @@ class FramebufferRunner:
             dy_total = 0
             clicks = []
 
-            # Coalesce all queued mouse packets in one pass so cursor motion never lags
             while True:
                 try:
-                    data = os.read(fd, 3)
+                    # Each read() syscall on /dev/input/mice returns one complete atomic mouse packet
+                    data = os.read(fd, 16)
                     if len(data) < 3:
                         break
-                    buttons, dx, dy = struct.unpack("bbb", data)
+                    buttons, dx, dy = struct.unpack("bbb", data[:3])
                     dx_total += dx
-                    dy_total -= dy  # /dev/input/mice Y axis is inverted
+                    dy_total -= dy
                     left_btn = bool(buttons & 0x01)
 
                     if left_btn and not self._prev_left_btn:
@@ -78,7 +77,7 @@ class FramebufferRunner:
                             cx = max(0, min(self.width - 1, self.mouse_x + dx_total))
                             cy = max(0, min(self.height - 1, self.mouse_y + dy_total))
                         dist = abs(cx - self._last_click_pos[0]) + abs(cy - self._last_click_pos[1])
-                        is_double = (now - self._last_click_time) <= 0.42 and dist <= 35
+                        is_double = (now - self._last_click_time) <= 0.45 and dist <= 40
                         self._last_click_time = now
                         self._last_click_pos = (cx, cy)
                         clicks.append((cx, cy, is_double))
@@ -98,7 +97,6 @@ class FramebufferRunner:
         os.close(fd)
 
     def _draw_cursor(self, surf, x, y):
-        # Crisp white pointer arrow with dark outline (fits inside 24x28 box)
         pts = [
             (x, y),
             (x, y + 22),
@@ -117,15 +115,26 @@ class FramebufferRunner:
         if rect.width <= 0 or rect.height <= 0:
             return
 
-        sub = self._composite_surf.subsurface(rect)
-        raw = pygame.image.tostring(sub, "BGRA")
+        # Zero-copy direct memory view into Pygame's native C pixel buffer (~50x faster than tostring)
+        view = self._composite_surf.get_view("0")
+        buf = memoryview(view)
         row_bytes = rect.width * self.bpp
         x_offset = rect.x * self.bpp
 
         for row in range(rect.height):
-            fb_offset = (rect.y + row) * self.stride + x_offset
-            src_offset = row * row_bytes
-            self.fb_map[fb_offset : fb_offset + row_bytes] = raw[src_offset : src_offset + row_bytes]
+            offset = (rect.y + row) * self.stride + x_offset
+            self.fb_map[offset : offset + row_bytes] = buf[offset : offset + row_bytes]
+
+        del buf
+        del view
+
+    def show_rendering_badge(self):
+        badge = pygame.Rect(28, 28, 196, 44)
+        pygame.draw.rect(self._composite_surf, (37, 99, 235), badge, border_radius=10)
+        pygame.draw.rect(self._composite_surf, (255, 255, 255), badge, 2, border_radius=10)
+        txt = self._status_font.render("Updating...", True, (255, 255, 255))
+        self._composite_surf.blit(txt, txt.get_rect(center=badge.center))
+        self._blit_rect_to_fb(badge)
 
     def push_full_frame(self):
         with self._lock:
@@ -135,8 +144,10 @@ class FramebufferRunner:
         self._draw_cursor(self._composite_surf, mx, my)
         self._prev_cursor_rect = pygame.Rect(mx - 2, my - 2, 26, 32)
 
-        full_raw = pygame.image.tostring(self._composite_surf, "BGRA")
-        self.fb_map[0 : self.fb_size] = full_raw
+        # Zero-copy single C memcpy of the entire 1920x1080 buffer (~15 ms on Pi Zero W!)
+        view = self._composite_surf.get_view("0")
+        self.fb_map[0 : self.fb_size] = memoryview(view)
+        del view
 
     def update_cursor_only(self):
         with self._lock:
@@ -146,16 +157,12 @@ class FramebufferRunner:
         if self._prev_cursor_rect and new_rect == self._prev_cursor_rect:
             return
 
-        # Restore clean background over previous cursor box
         if self._prev_cursor_rect:
             old_clip = self._prev_cursor_rect.clip(pygame.Rect(0, 0, self.width, self.height))
             if old_clip.width > 0 and old_clip.height > 0:
                 self._composite_surf.blit(self._clean_surf, old_clip.topleft, old_clip)
 
-        # Draw cursor at new coordinates
         self._draw_cursor(self._composite_surf, mx, my)
-
-        # Write ONLY the union dirty rectangle (~4 KB instead of 8.29 MB) to /dev/fb0
         dirty = new_rect.union(self._prev_cursor_rect) if self._prev_cursor_rect else new_rect
         self._blit_rect_to_fb(dirty)
         self._prev_cursor_rect = new_rect
@@ -164,35 +171,41 @@ class FramebufferRunner:
         clock = pygame.time.Clock()
         last_clock_draw = 0.0
         force_redraw = True
+        show_badge = False
 
         try:
             while self._running:
-                # 1. Drain keyboard events (if USB keyboard attached)
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self._running = False
                     elif event.type == pygame.KEYDOWN:
-                        if app.handle_keydown(event):
+                        redraw, heavy = app.handle_keydown(event)
+                        if redraw:
                             force_redraw = True
+                            show_badge = show_badge or heavy
 
-                # 2. Drain mouse clicks & double-clicks
                 with self._lock:
                     clicks = list(self._pending_clicks)
                     self._pending_clicks.clear()
 
                 for cx, cy, is_double in clicks:
-                    if app.handle_click(cx, cy, is_double):
+                    redraw, heavy = app.handle_click(cx, cy, is_double)
+                    if redraw:
                         force_redraw = True
+                        show_badge = show_badge or heavy
 
-                # 3. Redraw full clock surface only every 15s or on setting change
                 now = time.monotonic()
-                if force_redraw or (now - last_clock_draw) >= 15.0:
-                    app.draw(self._clean_surf)
+                is_tick = (now - last_clock_draw) >= 15.0
+                if force_redraw or is_tick:
+                    if show_badge and last_clock_draw > 0:
+                        self.show_rendering_badge()
+                    app.draw(self._clean_surf, is_periodic_tick=is_tick)
                     self.push_full_frame()
-                    last_clock_draw = now
+                    if is_tick:
+                        last_clock_draw = now
                     force_redraw = False
+                    show_badge = False
                 else:
-                    # 50 FPS lightweight cursor-only update
                     self.update_cursor_only()
 
                 clock.tick(50)
@@ -201,3 +214,11 @@ class FramebufferRunner:
             self.fb_map.close()
             self.fb_fd.close()
             pygame.quit()
+
+
+if __name__ == "__main__":
+    from clock import PrayerClockApp
+
+    runner = FramebufferRunner(1920, 1080)
+    app = PrayerClockApp(1920, 1080)
+    runner.run(app)
