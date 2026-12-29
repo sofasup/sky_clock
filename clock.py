@@ -1,162 +1,224 @@
-#!/usr/bin/env python3
-"""
-Astronomical Prayer Clock — Low-RAM Pygame Kiosk Edition for Raspberry Pi Zero W
-Renders directly to HDMI framebuffer (KMSDRM) without X11/Wayland/Browser.
-"""
-
-import datetime
+import os
 import json
 import math
-import os
-import time
-import urllib.request
-
-# Ensure SDL renders directly to HDMI framebuffer on Raspberry Pi OS Lite
-if "DISPLAY" not in os.environ and "WAYLAND_DISPLAY" not in os.environ:
-    os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
-
+import datetime
+from zoneinfo import ZoneInfo
 import pygame
-import pygame.gfxdraw
+from fb_runner import FramebufferRunner
 
-CONFIG_PATH = os.path.expanduser("~/sky_clock/clock_settings.json")
 
-CITIES = [
-    {"name": "Richardson, TX", "lat": 32.9483, "lon": -96.7299, "utc": -6.0, "dst": "US"},
-    {"name": "Dallas, TX", "lat": 32.7767, "lon": -96.7970, "utc": -6.0, "dst": "US"},
-    {"name": "Houston, TX", "lat": 29.7604, "lon": -95.3698, "utc": -6.0, "dst": "US"},
-    {"name": "Austin, TX", "lat": 30.2672, "lon": -97.7431, "utc": -6.0, "dst": "US"},
-    {"name": "New York, NY", "lat": 40.7128, "lon": -74.0060, "utc": -5.0, "dst": "US"},
-    {"name": "Chicago, IL", "lat": 41.8781, "lon": -87.6298, "utc": -6.0, "dst": "US"},
-    {"name": "Los Angeles, CA", "lat": 34.0522, "lon": -118.2437, "utc": -8.0, "dst": "US"},
-    {"name": "San Francisco, CA", "lat": 37.7749, "lon": -122.4194, "utc": -8.0, "dst": "US"},
-    {"name": "Seattle, WA", "lat": 47.6062, "lon": -122.3321, "utc": -8.0, "dst": "US"},
-    {"name": "Denver, CO", "lat": 39.7392, "lon": -104.9903, "utc": -7.0, "dst": "US"},
-    {"name": "Phoenix, AZ", "lat": 33.4484, "lon": -112.0740, "utc": -7.0, "dst": "NONE"},
-    {"name": "Atlanta, GA", "lat": 33.7490, "lon": -84.3880, "utc": -5.0, "dst": "US"},
-    {"name": "Miami, FL", "lat": 25.7617, "lon": -80.1918, "utc": -5.0, "dst": "US"},
-    {"name": "Washington, DC", "lat": 38.9072, "lon": -77.0369, "utc": -5.0, "dst": "US"},
-    {"name": "Dearborn, MI", "lat": 42.3223, "lon": -83.1763, "utc": -5.0, "dst": "US"},
-    {"name": "Toronto, Canada", "lat": 43.6532, "lon": -79.3832, "utc": -5.0, "dst": "US"},
-    {"name": "London, UK", "lat": 51.5072, "lon": -0.1276, "utc": 0.0, "dst": "EU"},
-    {"name": "Paris, France", "lat": 48.8566, "lon": 2.3522, "utc": 1.0, "dst": "EU"},
-    {"name": "Berlin, Germany", "lat": 52.5200, "lon": 13.4050, "utc": 1.0, "dst": "EU"},
-    {"name": "Istanbul, Turkey", "lat": 41.0082, "lon": 28.9784, "utc": 3.0, "dst": "NONE"},
-    {"name": "Mecca, Saudi Arabia", "lat": 21.4225, "lon": 39.8262, "utc": 3.0, "dst": "NONE"},
-    {"name": "Medina, Saudi Arabia", "lat": 24.4672, "lon": 39.6024, "utc": 3.0, "dst": "NONE"},
-    {"name": "Riyadh, Saudi Arabia", "lat": 24.7136, "lon": 46.6753, "utc": 3.0, "dst": "NONE"},
-    {"name": "Dubai, UAE", "lat": 25.2048, "lon": 55.2708, "utc": 4.0, "dst": "NONE"},
-    {"name": "Doha, Qatar", "lat": 25.2854, "lon": 51.5310, "utc": 3.0, "dst": "NONE"},
-    {"name": "Kuwait City, Kuwait", "lat": 29.3759, "lon": 47.9774, "utc": 3.0, "dst": "NONE"},
-    {"name": "Amman, Jordan", "lat": 31.9454, "lon": 35.9284, "utc": 3.0, "dst": "NONE"},
-    {"name": "Jerusalem", "lat": 31.7683, "lon": 35.2137, "utc": 2.0, "dst": "EU"},
-    {"name": "Baghdad, Iraq", "lat": 33.3152, "lon": 44.3661, "utc": 3.0, "dst": "NONE"},
-    {"name": "Tehran, Iran", "lat": 35.6892, "lon": 51.3890, "utc": 3.5, "dst": "NONE"},
-    {"name": "Cairo, Egypt", "lat": 30.0444, "lon": 31.2357, "utc": 2.0, "dst": "NONE"},
-    {"name": "Casablanca, Morocco", "lat": 33.5731, "lon": -7.5898, "utc": 1.0, "dst": "NONE"},
-    {"name": "Karachi, Pakistan", "lat": 24.8607, "lon": 67.0011, "utc": 5.0, "dst": "NONE"},
-    {"name": "Lahore, Pakistan", "lat": 31.5204, "lon": 74.3587, "utc": 5.0, "dst": "NONE"},
-    {"name": "New Delhi, India", "lat": 28.6139, "lon": 77.2090, "utc": 5.5, "dst": "NONE"},
-    {"name": "Dhaka, Bangladesh", "lat": 23.8103, "lon": 90.4125, "utc": 6.0, "dst": "NONE"},
-    {"name": "Kuala Lumpur, Malaysia", "lat": 3.1390, "lon": 101.6869, "utc": 8.0, "dst": "NONE"},
-    {"name": "Singapore", "lat": 1.3521, "lon": 103.8198, "utc": 8.0, "dst": "NONE"},
-    {"name": "Jakarta, Indonesia", "lat": -6.2088, "lon": 106.8456, "utc": 7.0, "dst": "NONE"},
-    {"name": "Tokyo, Japan", "lat": 35.6762, "lon": 139.6503, "utc": 9.0, "dst": "NONE"},
-    {"name": "Sydney, Australia", "lat": -33.8688, "lon": 151.2093, "utc": 10.0, "dst": "AU"},
+# =============================================================================
+# 1. Bright Star Catalog [id, RA_hours, Dec_deg, Mag, ColorRGB] + Constellations
+# =============================================================================
+STARS = [
+    ("betelgeuse", 5.919, 7.407, 0.45, (255, 204, 153)),
+    ("rigel", 5.242, -8.202, 0.18, (207, 228, 255)),
+    ("bellatrix", 5.419, 6.350, 1.64, (216, 232, 255)),
+    ("saiph", 5.796, -9.670, 2.07, (216, 232, 255)),
+    ("alnitak", 5.679, -1.943, 1.74, (207, 228, 255)),
+    ("alnilam", 5.603, -1.202, 1.69, (207, 228, 255)),
+    ("mintaka", 5.533, -0.299, 2.25, (207, 228, 255)),
+    ("sirius", 6.752, -16.716, -1.46, (232, 242, 255)),
+    ("adhara", 6.977, -28.972, 1.50, (207, 228, 255)),
+    ("wezen", 7.140, -26.393, 1.83, (255, 244, 216)),
+    ("mirzam", 6.378, -17.956, 1.98, (207, 228, 255)),
+    ("procyon", 7.655, 5.225, 0.40, (255, 248, 231)),
+    ("aldebaran", 4.599, 16.509, 0.87, (255, 190, 125)),
+    ("elnath", 5.438, 28.608, 1.65, (216, 232, 255)),
+    ("alcyone", 3.791, 24.105, 2.85, (207, 228, 255)),
+    ("castor", 7.577, 31.888, 1.58, (238, 245, 255)),
+    ("pollux", 7.755, 28.026, 1.16, (255, 214, 153)),
+    ("alhena", 6.629, 16.399, 1.93, (238, 245, 255)),
+    ("capella", 5.278, 45.998, 0.08, (255, 241, 201)),
+    ("menkalinan", 5.992, 44.947, 1.90, (238, 245, 255)),
+    ("dubhe", 11.062, 61.751, 1.81, (255, 217, 156)),
+    ("merak", 11.031, 56.382, 2.34, (238, 245, 255)),
+    ("phecda", 11.897, 53.695, 2.41, (238, 245, 255)),
+    ("megrez", 12.257, 57.033, 3.32, (238, 245, 255)),
+    ("alioth", 12.900, 55.960, 1.76, (238, 245, 255)),
+    ("mizar", 13.399, 54.925, 2.23, (238, 245, 255)),
+    ("alkaid", 13.792, 49.313, 1.85, (216, 232, 255)),
+    ("schedar", 0.675, 56.537, 2.24, (255, 214, 153)),
+    ("caph", 0.153, 59.150, 2.28, (255, 247, 223)),
+    ("gamma_cas", 0.945, 60.717, 2.15, (207, 228, 255)),
+    ("ruchbah", 1.430, 60.235, 2.68, (238, 245, 255)),
+    ("segin", 1.907, 63.670, 3.35, (207, 228, 255)),
+    ("polaris", 2.530, 89.264, 1.97, (255, 244, 210)),
+    ("kochab", 14.845, 74.156, 2.07, (255, 204, 136)),
+    ("regulus", 10.139, 11.967, 1.36, (216, 232, 255)),
+    ("denebola", 11.818, 14.572, 2.14, (238, 245, 255)),
+    ("algieba", 10.333, 19.842, 2.01, (255, 214, 153)),
+    ("zosma", 11.235, 20.524, 2.56, (238, 245, 255)),
+    ("spica", 13.420, -11.161, 0.98, (207, 228, 255)),
+    ("arcturus", 14.261, 19.182, -0.05, (255, 198, 128)),
+    ("izar", 14.750, 27.074, 2.35, (255, 214, 153)),
+    ("vega", 18.616, 38.784, 0.03, (228, 240, 255)),
+    ("deneb", 20.690, 45.280, 1.25, (238, 245, 255)),
+    ("sadr", 20.370, 40.257, 2.23, (255, 244, 216)),
+    ("albireo", 19.512, 27.960, 3.05, (255, 217, 156)),
+    ("gienah_cyg", 20.770, 33.970, 2.48, (255, 217, 156)),
+    ("delta_cyg", 19.750, 45.131, 2.86, (238, 245, 255)),
+    ("altair", 19.846, 8.868, 0.76, (238, 245, 255)),
+    ("tarazed", 19.771, 10.613, 2.72, (255, 204, 136)),
+    ("antares", 16.490, -26.432, 1.06, (255, 158, 109)),
+    ("shaula", 17.560, -37.104, 1.62, (207, 228, 255)),
+    ("sargas", 17.622, -42.998, 1.86, (255, 244, 216)),
+    ("dschubba", 16.006, -22.622, 2.29, (207, 228, 255)),
+    ("graffias", 16.091, -19.805, 2.56, (207, 228, 255)),
+    ("kaus_australis", 18.403, -34.384, 1.79, (216, 232, 255)),
+    ("nunki", 18.921, -26.297, 2.05, (207, 228, 255)),
+    ("markab", 23.079, 15.205, 2.49, (216, 232, 255)),
+    ("scheat", 23.063, 28.083, 2.44, (255, 184, 112)),
+    ("algenib", 0.220, 15.184, 2.83, (207, 228, 255)),
+    ("alpheratz", 0.140, 29.091, 2.07, (216, 232, 255)),
+    ("mirach", 1.163, 35.621, 2.07, (255, 184, 112)),
+    ("almach", 2.065, 42.330, 2.10, (255, 214, 153)),
+    ("mirfak", 3.405, 49.861, 1.79, (255, 244, 216)),
+    ("algol", 3.136, 40.956, 2.12, (216, 232, 255)),
+    ("fomalhaut", 22.961, -29.622, 1.17, (238, 245, 255)),
+    ("achernar", 1.629, -57.237, 0.45, (207, 228, 255)),
+    ("canopus", 6.399, -52.696, -0.62, (255, 247, 223)),
+    ("alpha_cen", 14.660, -60.834, -0.01, (255, 241, 201)),
+    ("hadar", 14.064, -60.373, 0.61, (207, 228, 255)),
+    ("acrux", 12.443, -63.099, 0.77, (207, 228, 255)),
+    ("mimosa", 12.795, -59.689, 1.25, (207, 228, 255)),
 ]
 
-TICK_MODES = [
-    ("seasonal_plain", "1/12 Day & Night"),
-    ("seasonal_arabic", "1/12 Day & Night (Arabic)"),
-    ("seasonal_time", "1/12 Day & Night (AM/PM)"),
-    ("standard", "Standard 24h"),
+CONSTELLATION_LINES = [
+    ("betelgeuse", "bellatrix"), ("bellatrix", "mintaka"), ("mintaka", "alnilam"),
+    ("alnilam", "alnitak"), ("alnitak", "betelgeuse"), ("mintaka", "rigel"),
+    ("alnitak", "saiph"), ("rigel", "saiph"),
+    ("sirius", "mirzam"), ("sirius", "wezen"), ("wezen", "adhara"),
+    ("dubhe", "merak"), ("merak", "phecda"), ("phecda", "megrez"),
+    ("megrez", "dubhe"), ("megrez", "alioth"), ("alioth", "mizar"), ("mizar", "alkaid"),
+    ("caph", "schedar"), ("schedar", "gamma_cas"), ("gamma_cas", "ruchbah"), ("ruchbah", "segin"),
+    ("regulus", "algieba"), ("algieba", "zosma"), ("zosma", "denebola"), ("denebola", "regulus"),
+    ("deneb", "sadr"), ("sadr", "albireo"), ("gienah_cyg", "sadr"), ("sadr", "delta_cyg"),
+    ("vega", "deneb"), ("deneb", "altair"), ("altair", "vega"),
+    ("graffias", "dschubba"), ("dschubba", "antares"), ("antares", "shaula"),
+    ("markab", "scheat"), ("scheat", "alpheratz"), ("alpheratz", "algenib"), ("algenib", "markab"),
 ]
 
-SPEED_PRESETS = [
-    ("1x (Live)", 1.0),
-    ("Pause", 0.0),
-    ("1 min / sec", 60.0),
-    ("1 hr / sec", 3600.0),
-    ("6 hrs / sec", 21600.0),
-    ("1 day / sec", 86400.0),
-    ("7 days / sec", 604800.0),
+OFFLINE_CITIES = [
+    {"name": "Richardson, TX", "lat": 32.9483, "lon": -96.7299, "tz": "America/Chicago"},
+    {"name": "Dallas, TX", "lat": 32.7767, "lon": -96.7970, "tz": "America/Chicago"},
+    {"name": "Houston, TX", "lat": 29.7604, "lon": -95.3698, "tz": "America/Chicago"},
+    {"name": "Austin, TX", "lat": 30.2672, "lon": -97.7431, "tz": "America/Chicago"},
+    {"name": "Fullerton, CA", "lat": 33.8704, "lon": -117.9242, "tz": "America/Los_Angeles"},
+    {"name": "Los Angeles, CA", "lat": 34.0522, "lon": -118.2437, "tz": "America/Los_Angeles"},
+    {"name": "San Francisco, CA", "lat": 37.7749, "lon": -122.4194, "tz": "America/Los_Angeles"},
+    {"name": "Seattle, WA", "lat": 47.6062, "lon": -122.3321, "tz": "America/Los_Angeles"},
+    {"name": "Chicago, IL", "lat": 41.8781, "lon": -87.6298, "tz": "America/Chicago"},
+    {"name": "New York, NY", "lat": 40.7128, "lon": -74.0060, "tz": "America/New_York"},
+    {"name": "Washington, DC", "lat": 38.9072, "lon": -77.0369, "tz": "America/New_York"},
+    {"name": "London, UK", "lat": 51.5072, "lon": -0.1276, "tz": "Europe/London"},
+    {"name": "Paris, France", "lat": 48.8566, "lon": 2.3522, "tz": "Europe/Paris"},
+    {"name": "Istanbul, Turkey", "lat": 41.0082, "lon": 28.9784, "tz": "Europe/Istanbul"},
+    {"name": "Mecca, Saudi Arabia", "lat": 21.4225, "lon": 39.8262, "tz": "Asia/Riyadh"},
+    {"name": "Medina, Saudi Arabia", "lat": 24.4672, "lon": 39.6024, "tz": "Asia/Riyadh"},
+    {"name": "Riyadh, Saudi Arabia", "lat": 24.7136, "lon": 46.6753, "tz": "Asia/Riyadh"},
+    {"name": "Dubai, UAE", "lat": 25.2048, "lon": 55.2708, "tz": "Asia/Dubai"},
+    {"name": "Cairo, Egypt", "lat": 30.0444, "lon": 31.2357, "tz": "Africa/Cairo"},
+    {"name": "Karachi, Pakistan", "lat": 24.8607, "lon": 67.0011, "tz": "Asia/Karachi"},
+    {"name": "New Delhi, India", "lat": 28.6139, "lon": 77.2090, "tz": "Asia/Kolkata"},
+    {"name": "Tokyo, Japan", "lat": 35.6762, "lon": 139.6503, "tz": "Asia/Tokyo"},
+    {"name": "Sydney, Australia", "lat": -33.8688, "lon": 151.2093, "tz": "Australia/Sydney"},
 ]
 
-# Classical Arabic Seasonal Hours (Al-Tha'alibi, Fiqh al-Lughah)
 DAY_HOURS_ARABIC = [
-    ("الشُّرُوق", "Al-Shuruq"), ("البُكُور", "Al-Bukur"),
-    ("الغُدْوَة", "Al-Ghudwah"), ("الضُّحَى", "Al-Duha"),
-    ("الهَاجِرَة", "Al-Hajirah"), ("الظَّهِيرَة", "Al-Dhahirah"),
-    ("الرَّوَاح", "Al-Rawah"), ("العَصْر", "Al-'Asr"),
-    ("القَصْر", "Al-Qasr"), ("الأَصِيل", "Al-Asil"),
-    ("العَشِيّ", "Al-'Ashiyy"), ("الغُرُوب", "Al-Ghurub"),
+    ("الشُّرُوق", "Al-Shuruq"),
+    ("البُكُور", "Al-Bukur"),
+    ("الغُدْوَة", "Al-Ghudwah"),
+    ("الضُّحَى", "Al-Duha"),
+    ("الهَاجِرَة", "Al-Hajirah"),
+    ("الظَّهِيرَة", "Al-Dhahirah"),
+    ("الرَّوَاح", "Al-Rawah"),
+    ("العَصْر", "Al-'Asr"),
+    ("القَصْر", "Al-Qasr"),
+    ("الأَصِيل", "Al-Asil"),
+    ("العَشِيّ", "Al-'Ashiyy"),
+    ("الغُرُوب", "Al-Ghurub"),
 ]
 
 NIGHT_HOURS_ARABIC = [
-    ("الشَّفَق", "Al-Shafaq"), ("الغَسَق", "Al-Ghassaq"),
-    ("العَتَمَة", "Al-'Atamah"), ("السُّدْفَة", "Al-Sudfah"),
-    ("الفَحْمَة", "Al-Fahmah"), ("الزُّلَّة", "Al-Zullah"),
-    ("الزُّلْفَة", "Al-Zulfah"), ("البُهْرَة", "Al-Buhrah"),
-    ("السَّحَر", "Al-Sahar"), ("الفَجْر", "Al-Fajr"),
-    ("الصُّبْح", "Al-Subh"), ("الصَّبَاح", "Al-Sabah"),
+    ("الشَّفَق", "Al-Shafaq"),
+    ("الغَسَق", "Al-Ghassaq"),
+    ("العَتَمَة", "Al-'Atamah"),
+    ("السُّدْفَة", "Al-Sudfah"),
+    ("الفَحْمَة", "Al-Fahmah"),
+    ("الزُّلَّة", "Al-Zullah"),
+    ("الزُّلْفَة", "Al-Zulfah"),
+    ("البُهْرَة", "Al-Buhrah"),
+    ("السَّحَر", "Al-Sahar"),
+    ("الفَجْر", "Al-Fajr"),
+    ("الصُّبْح", "Al-Subh"),
+    ("الصَّبَاح", "Al-Sabah"),
 ]
 
-# Colors
-BG_COLOR = (11, 15, 25)
-NIGHT_COLOR = (17, 24, 39)
-RIM_COLOR = (229, 231, 235)
-FAJR_COLOR = (135, 206, 250)
-SUNRISE_COLOR = (255, 250, 205)
-DHUHR_COLOR = (255, 215, 0)
-ASR_COLOR = (255, 179, 71)
-MAGHRIB_COLOR = (30, 58, 138)
-WHITE = (248, 250, 252)
-MUTED = (203, 213, 225)
-GOLD = (251, 191, 36)
-DARK_INK = (15, 23, 42)
+HIJRI_MONTHS = [
+    "Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani",
+    "Jumada al-Ula", "Jumada al-Akhirah", "Rajab", "Sha'ban",
+    "Ramadan", "Shawwal", "Dhu al-Qa'dah", "Dhu al-Hijjah",
+]
+
+
+def gregorian_to_hijri_str(dt_local):
+    # Pure offline Kuwaiti / Tabular Islamic calendar calculation
+    y, m, d = dt_local.year, dt_local.month, dt_local.day
+    if m < 3:
+        y -= 1
+        m += 12
+    a = y // 100
+    b = 2 - a + (a // 4)
+    jd = int(365.25 * (y + 4716)) + int(30.6001 * (m + 1)) + d + b - 1524
+    l = jd - 1948440 + 10632
+    n = (l - 1) // 10631
+    l = l - 10631 * n + 354
+    j = ((10985 - l) // 5316) * ((50 * l) // 17719) + (l // 5670) * ((43 * l) // 15238)
+    l = l - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
+    hm = (24 * l) // 709
+    hd = l - (709 * hm) // 24
+    hy = 30 * n + j - 30
+    month_name = HIJRI_MONTHS[max(0, min(11, hm - 1))]
+    return f"{hd} {month_name} {hy} AH"
 
 
 # =============================================================================
-# 1. Pure-Python Closed-Form Astronomical Engine (O(1), Zero Internet)
+# 2. Pure-Python Astronomical Engine (Sun, Moon, Stars)
 # =============================================================================
-PI = math.pi
-RAD = PI / 180.0
+RAD = math.pi / 180.0
 DAY_SEC = 86400.0
 J1970 = 2440588.0
 J2000 = 2451545.0
 OBLIQUITY = RAD * 23.4397
-J0 = 0.0009
 
 
-def to_julian(unix_sec):
-    return unix_sec / DAY_SEC - 0.5 + J1970
+def to_julian(dt_utc):
+    return dt_utc.timestamp() / DAY_SEC - 0.5 + J1970
 
 
 def from_julian(j):
-    return (j + 0.5 - J1970) * DAY_SEC
+    return datetime.datetime.fromtimestamp((j + 0.5 - J1970) * DAY_SEC, tz=datetime.timezone.utc)
 
 
-def to_days(unix_sec):
-    return to_julian(unix_sec) - J2000
+def to_days(dt_utc):
+    return to_julian(dt_utc) - J2000
 
 
 def right_ascension(l, b):
-    return math.atan2(
-        math.sin(l) * math.cos(OBLIQUITY) - math.tan(b) * math.sin(OBLIQUITY),
-        math.cos(l),
-    )
+    return math.atan2(math.sin(l) * math.cos(OBLIQUITY) - math.tan(b) * math.sin(OBLIQUITY), math.cos(l))
 
 
 def declination(l, b):
-    return math.asin(
-        math.sin(b) * math.cos(OBLIQUITY)
-        + math.cos(b) * math.sin(OBLIQUITY) * math.sin(l)
-    )
+    return math.asin(math.sin(b) * math.cos(OBLIQUITY) + math.cos(b) * math.sin(OBLIQUITY) * math.sin(l))
+
+
+def azimuth(H, phi, dec):
+    return math.atan2(math.sin(H), math.cos(H) * math.sin(phi) - math.tan(dec) * math.cos(phi))
 
 
 def altitude(H, phi, dec):
-    return math.asin(
-        math.sin(phi) * math.sin(dec) + math.cos(phi) * math.cos(dec) * math.cos(H)
-    )
+    return math.asin(math.sin(phi) * math.sin(dec) + math.cos(phi) * math.cos(dec) * math.cos(H))
 
 
 def sidereal_time(d, lw):
@@ -168,12 +230,9 @@ def solar_mean_anomaly(d):
 
 
 def ecliptic_longitude(M):
-    C = RAD * (
-        1.9148 * math.sin(M)
-        + 0.02 * math.sin(2.0 * M)
-        + 0.0003 * math.sin(3.0 * M)
-    )
-    return M + C + RAD * 102.9372 + PI
+    C = RAD * (1.9148 * math.sin(M) + 0.02 * math.sin(2 * M) + 0.0003 * math.sin(3 * M))
+    P = RAD * 102.9372
+    return M + C + P + math.pi
 
 
 def sun_coords(d):
@@ -182,50 +241,58 @@ def sun_coords(d):
     return declination(L, 0.0), right_ascension(L, 0.0)
 
 
-def hour_angle(h, phi, dec):
-    val = (math.sin(h) - math.sin(phi) * math.sin(dec)) / (
-        math.cos(phi) * math.cos(dec)
-    )
-    return math.acos(max(-1.0, min(1.0, val)))
-
-
-def get_set_j(h, lw, phi, dec, n, M, L):
-    w = hour_angle(h, phi, dec)
-    a = J0 + (w + lw) / (2.0 * PI) + n
-    return J2000 + a + 0.0053 * math.sin(M) - 0.0069 * math.sin(2.0 * L)
-
-
-def compute_sun_times(midday_unix, lat, lon):
+def get_sun_position(dt_utc, lat, lon):
     lw = RAD * -lon
     phi = RAD * lat
-    d = to_days(midday_unix)
-    n = round(d - J0 - lw / (2.0 * PI))
-    ds = J0 + lw / (2.0 * PI) + n
+    d = to_days(dt_utc)
+    dec, ra = sun_coords(d)
+    H = sidereal_time(d, lw) - ra
+    return azimuth(H, phi, dec), altitude(H, phi, dec)
+
+
+def get_sun_times(dt_utc, lat, lon):
+    lw = RAD * -lon
+    phi = RAD * lat
+    d = to_days(dt_utc)
+    J0 = 0.0009
+    n = round(d - J0 - lw / (2 * math.pi))
+    ds = J0 + lw / (2 * math.pi) + n
     M = solar_mean_anomaly(ds)
     L = ecliptic_longitude(M)
     dec = declination(L, 0.0)
-    Jnoon = J2000 + ds + 0.0053 * math.sin(M) - 0.0069 * math.sin(2.0 * L)
+    Jnoon = J2000 + ds + 0.0053 * math.sin(M) - 0.0069 * math.sin(2 * L)
 
-    def pair(angle_rad):
-        Jset = get_set_j(angle_rad, lw, phi, dec, n, M, L)
+    def calc_pair(angle_deg):
+        h0 = angle_deg * RAD
+        cos_w = (math.sin(h0) - math.sin(phi) * math.sin(dec)) / (math.cos(phi) * math.cos(dec))
+        cos_w = max(-1.0, min(1.0, cos_w))
+        w = math.acos(cos_w)
+        a = J0 + (w + lw) / (2 * math.pi) + n
+        Jset = J2000 + a + 0.0053 * math.sin(M) - 0.0069 * math.sin(2 * L)
         Jrise = Jnoon - (Jset - Jnoon)
         return from_julian(Jrise), from_julian(Jset)
 
-    sunrise, sunset = pair(-0.833 * RAD)
-    fajr, isha = pair(-15.0 * RAD)
-
-    noon_alt = max(0.01, PI / 2.0 - abs(phi - dec))
-    asr_alt = math.atan(1.0 / (1.0 + 1.0 / math.tan(noon_alt)))
-    asr = from_julian(get_set_j(asr_alt, lw, phi, dec, n, M, L))
-
+    sunrise, sunset = calc_pair(-0.833)
+    fajr, isha = calc_pair(-15.0)
     return {
-        "fajr": fajr,
+        "solarNoon": from_julian(Jnoon),
         "sunrise": sunrise,
-        "dhuhr": from_julian(Jnoon),
-        "asr": asr,
-        "maghrib": sunset,
+        "sunset": sunset,
+        "fajr": fajr,
         "isha": isha,
     }
+
+
+def compute_asr_time(solar_noon, lat, lon):
+    _, noon_alt = get_sun_position(solar_noon, lat, lon)
+    noon_alt = max(noon_alt, 0.01)
+    target_alt = math.atan(1.0 / (1.0 + 1.0 / math.tan(noon_alt)))
+    for mins in range(1, 361):
+        test_dt = solar_noon + datetime.timedelta(minutes=mins)
+        _, alt = get_sun_position(test_dt, lat, lon)
+        if alt <= target_alt:
+            return test_dt
+    return solar_noon + datetime.timedelta(hours=3)
 
 
 def moon_coords(d):
@@ -234,829 +301,693 @@ def moon_coords(d):
     F = RAD * (93.272 + 13.229350 * d)
     l = L + RAD * 6.289 * math.sin(M)
     b = RAD * 5.128 * math.sin(F)
-    dist = 385001.0 - 20905.0 * math.cos(M)
-    return right_ascension(l, b), declination(l, b), dist
+    dt = 385001.0 - 20905.0 * math.cos(M)
+    return right_ascension(l, b), declination(l, b), dt
 
 
-def moon_alt(unix_sec, lat, lon):
+def get_moon_position(dt_utc, lat, lon):
     lw = RAD * -lon
     phi = RAD * lat
-    d = to_days(unix_sec)
+    d = to_days(dt_utc)
     ra, dec, _ = moon_coords(d)
     H = sidereal_time(d, lw) - ra
     h = altitude(H, phi, dec)
-    return h + RAD * 0.017 / math.tan(h + RAD * 10.26 / (h + RAD * 5.10))
+    h += RAD * 0.017 / math.tan(h + RAD * 10.26 / (h + RAD * 5.10))
+    return azimuth(H, phi, dec), h
 
 
-def compute_moon_illumination(unix_sec):
-    d = to_days(unix_sec)
+def get_moon_elongation_angle(dt_utc):
+    d = to_days(dt_utc)
+    _, s_ra = sun_coords(d)
+    m_ra, _, _ = moon_coords(d)
+    return m_ra - s_ra
+
+
+def get_moon_illumination(dt_utc):
+    d = to_days(dt_utc)
     s_dec, s_ra = sun_coords(d)
     m_ra, m_dec, m_dist = moon_coords(d)
-    s_dist = 149598000.0
-    phi = math.acos(
-        max(
-            -1.0,
-            min(
-                1.0,
-                math.sin(s_dec) * math.sin(m_dec)
-                + math.cos(s_dec) * math.cos(m_dec) * math.cos(s_ra - m_ra),
-            ),
-        )
-    )
-    inc = math.atan2(s_dist * math.sin(phi), m_dist - s_dist * math.cos(phi))
+    sdist = 149598000.0
+    cos_phi = math.sin(s_dec) * math.sin(m_dec) + math.cos(s_dec) * math.cos(m_dec) * math.cos(s_ra - m_ra)
+    phi = math.acos(max(-1.0, min(1.0, cos_phi)))
+    inc = math.atan2(sdist * math.sin(phi), m_dist - sdist * math.cos(phi))
     angle = math.atan2(
         math.cos(s_dec) * math.sin(s_ra - m_ra),
-        math.sin(s_dec) * math.cos(m_dec)
-        - math.cos(s_dec) * math.sin(m_dec) * math.cos(s_ra - m_ra),
+        math.sin(s_dec) * math.cos(m_dec) - math.cos(s_dec) * math.sin(m_dec) * math.cos(s_ra - m_ra),
     )
     fraction = (1.0 + math.cos(inc)) / 2.0
-    phase = 0.5 + 0.5 * inc * (-1.0 if angle < 0 else 1.0) / PI
+    phase = 0.5 + 0.5 * inc * (-1.0 if angle < 0 else 1.0) / math.pi
     return fraction, phase
 
 
-def compute_moon_times(midnight_utc_unix, lat, lon):
-    hc = 0.133 * RAD
-    h0 = moon_alt(midnight_utc_unix, lat, lon) - hc
-    rise_h = None
-    set_h = None
-
-    for i in range(1, 25, 2):
-        h1 = moon_alt(midnight_utc_unix + i * 3600.0, lat, lon) - hc
-        h2 = moon_alt(midnight_utc_unix + (i + 1) * 3600.0, lat, lon) - hc
-        a = (h0 + h2) / 2.0 - h1
-        b = (h2 - h0) / 2.0
-        if abs(a) < 1e-12:
-            h0 = h2
-            continue
-        xe = -b / (2.0 * a)
-        ye = (a * xe + b) * xe + h1
-        disc = b * b - 4.0 * a * h1
-        roots = 0
-        x1 = 0.0
-        x2 = 0.0
-        if disc >= 0.0:
-            dx = math.sqrt(disc) / (abs(a) * 2.0)
-            x1 = xe - dx
-            x2 = xe + dx
-            if abs(x1) <= 1.0:
-                roots += 1
-            if abs(x2) <= 1.0:
-                roots += 1
-            if x1 < -1.0:
-                x1 = x2
-
-        if roots == 1:
-            if h0 < 0.0:
-                rise_h = i + x1
-            else:
-                set_h = i + x1
-        elif roots == 2:
-            rise_h = i + (x2 if ye < 0.0 else x1)
-            set_h = i + (x1 if ye < 0.0 else x2)
-
-        if rise_h is not None and set_h is not None:
-            break
-        h0 = h2
-
-    return (
-        midnight_utc_unix + rise_h * 3600.0 if rise_h is not None else None,
-        midnight_utc_unix + set_h * 3600.0 if set_h is not None else None,
-    )
+def get_star_horizontal(ra_hours, dec_deg, dt_utc, lat, lon):
+    lw = RAD * -lon
+    phi = RAD * lat
+    d = to_days(dt_utc)
+    ra = ra_hours * 15.0 * RAD
+    dec = dec_deg * RAD
+    H = sidereal_time(d, lw) - ra
+    return altitude(H, phi, dec), azimuth(H, phi, dec)
 
 
-# =============================================================================
-# 2. Timezone & Settings Persistence
-# =============================================================================
-def get_effective_offset_hours(unix_sec, loc):
-    off = float(loc.get("utc", -6.0))
-    dst = loc.get("dst", "NONE")
-    dt = datetime.datetime.fromtimestamp(unix_sec, tz=datetime.timezone.utc)
-    y, m, d = dt.year, dt.month, dt.day
-    if dst == "US":
-        march1_wd = datetime.date(y, 3, 1).weekday()
-        dst_start = 14 - ((march1_wd + 1) % 7)
-        nov1_wd = datetime.date(y, 11, 1).weekday()
-        dst_end = 7 - ((nov1_wd + 1) % 7)
-        if (3 < m < 11) or (m == 3 and d >= dst_start) or (m == 11 and d < dst_end):
-            off += 1.0
-    elif dst == "EU":
-        march31_wd = (datetime.date(y, 3, 31).weekday() + 1) % 7
-        dst_start = 31 - march31_wd
-        oct31_wd = (datetime.date(y, 10, 31).weekday() + 1) % 7
-        dst_end = 31 - oct31_wd
-        if (3 < m < 10) or (m == 3 and d >= dst_start) or (m == 10 and d < dst_end):
-            off += 1.0
-    elif dst == "AU":
-        if m < 4 or m > 10:
-            off += 1.0
-    return off
+def get_star_transit_dt(ra_hours, solar_midnight_utc, lon):
+    lw = RAD * -lon
+    d0 = to_days(solar_midnight_utc)
+    lst0 = sidereal_time(d0, lw)
+    ra = ra_hours * 15.0 * RAD
+    diff = (ra - lst0) % (2 * math.pi)
+    if diff > math.pi:
+        diff -= 2 * math.pi
+    if diff < -math.pi:
+        diff += 2 * math.pi
+    delta_hours = (diff / (2 * math.pi)) * 23.9344696
+    return solar_midnight_utc + datetime.timedelta(hours=delta_hours)
+SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 
 
-def shifted_dt(unix_sec, offset_hours):
-    return datetime.datetime.fromtimestamp(
-        unix_sec + offset_hours * 3600.0, tz=datetime.timezone.utc
-    )
-
-
-def format_time_ampm(unix_sec, offset_hours):
-    if unix_sec is None:
-        return "--:--"
-    dt = shifted_dt(unix_sec, offset_hours)
-    h = dt.hour
-    m = dt.minute
-    ampm = "PM" if h >= 12 else "AM"
-    h12 = h % 12 or 12
-    return f"{h12}:{m:02d} {ampm}"
-
-
-def format_date_str(unix_sec, offset_hours):
-    dt = shifted_dt(unix_sec, offset_hours)
-    return dt.strftime("%B %d, %Y")
-
-
-def unix_to_angle(unix_sec, offset_hours):
-    """12:00 PM at top (-pi/2), 12:00 AM at bottom (+pi/2), clockwise."""
-    dt = shifted_dt(unix_sec, offset_hours)
-    hrs = dt.hour + dt.minute / 60.0 + dt.second / 3600.0
-    return -PI / 2.0 + ((hrs - 12.0) / 24.0) * (2.0 * PI)
-
-
-def load_settings():
-    defaults = {
-        "city_idx": 0,
-        "custom_city": None,
-        "tick_mode_idx": 0,
-        "rotation": 0,
-        "offset_x": 0,
-        "offset_y": 0,
-        "time_offset_sec": 0.0,
-    }
-    try:
-        if os.path.exists(CONFIG_PATH):
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                defaults.update(data)
-    except Exception:
-        pass
-    return defaults
-
-
-def save_settings(cfg):
-    try:
-        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-    except Exception:
-        pass
-
-
-def detect_location_via_wifi():
-    """Optional one-time Wi-Fi IP geolocation lookup (never called during clock operation)."""
-    req = urllib.request.Request(
-        "http://ip-api.com",
-        headers={"User-Agent": "PrayerClockPi/1.0"},
-    )
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    if data.get("status") != "success":
-        raise RuntimeError("Wi-Fi location lookup failed")
-    label = f"{data.get('city', 'Detected')}, {data.get('regionName', '')}".strip(", ")
-    return {
-        "name": label,
-        "lat": float(data["lat"]),
-        "lon": float(data["lon"]),
-        "utc": float(data.get("offset", 0)) / 3600.0,
-        "dst": "NONE",
-    }
-
-
-# =============================================================================
-# 3. Pygame Rendering Helpers (Low-RAM, Surface-Cached)
-# =============================================================================
-def draw_filled_wedge(surf, cx, cy, r, start_angle, end_angle, color):
-    """Draws an anti-aliased filled circular sector between start_angle and end_angle."""
-    span = end_angle - start_angle
-    while span < 0:
-        span += 2.0 * PI
-    while span >= 2.0 * PI:
-        span -= 2.0 * PI
-    if span < 0.002:
-        return
-
-    steps = max(6, int(span * 18))
-    pts = [(cx, cy)]
-    for i in range(steps + 1):
-        a = start_angle + (span * i) / steps
-        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    pygame.draw.polygon(surf, color, pts)
-
-
-def draw_dashed_arc(surf, cx, cy, r, start_angle, end_angle, color, width=2):
-    span = end_angle - start_angle
-    while span < 0:
-        span += 2.0 * PI
-    dash_angle = 0.045
-    step = dash_angle * 1.8
-    a = 0.0
-    while a < span:
-        a1 = start_angle + a
-        a2 = start_angle + min(span, a + dash_angle)
-        p1 = (int(cx + r * math.cos(a1)), int(cy + r * math.sin(a1)))
-        p2 = (int(cx + r * math.cos(a2)), int(cy + r * math.sin(a2)))
-        pygame.draw.line(surf, color, p1, p2, width)
-        a += step
-
-
-def draw_moon_icon(surf, x, y, radius, fraction, phase):
-    ix, iy, ir = int(round(x)), int(round(y)), int(round(radius))
-    pygame.gfxdraw.filled_circle(surf, ix, iy, ir, (26, 26, 46))
-    pygame.gfxdraw.aacircle(surf, ix, iy, ir, (226, 232, 240))
-
-    is_waxing = phase <= 0.5
-    steps = 28
-    pts = []
-    for i in range(steps + 1):
-        t = -PI / 2.0 + (PI * i) / steps
-        px = x + (1.0 if is_waxing else -1.0) * radius * math.cos(t)
-        py = y + radius * math.sin(t)
-        pts.append((px, py))
-
-    k = 1.0 - 2.0 * fraction
-    for i in range(steps, -1, -1):
-        t = -PI / 2.0 + (PI * i) / steps
-        px = x + (1.0 if is_waxing else -1.0) * (radius * k) * math.cos(t)
-        py = y + radius * math.sin(t)
-        pts.append((px, py))
-
-    if len(pts) >= 3:
-        pygame.gfxdraw.filled_polygon(surf, pts, (245, 243, 206))
-
-
-def shape_arabic_visual(text):
-    try:
-        import arabic_reshaper
-        from bidi.algorithm import get_display
-        return get_display(arabic_reshaper.reshape(text))
-    except ImportError:
-        return text
-
-
-def draw_radial_label(surf, font, cx, cy, radius, angle, text, is_daylight):
-    lx = cx + radius * math.cos(angle)
-    ly = cy + radius * math.sin(angle)
-
-    deg = -math.degrees(angle)
-    if math.cos(angle) < 0:
-        deg += 180.0
-
-    fg = DARK_INK if is_daylight else WHITE
-    bg = (255, 255, 255) if is_daylight else BG_COLOR
-
-    txt_bg = font.render(text, True, bg)
-    txt_fg = font.render(text, True, fg)
-
-    rot_bg = pygame.transform.rotate(txt_bg, deg)
-    rot_fg = pygame.transform.rotate(txt_fg, deg)
-
-    rect = rot_fg.get_rect(center=(int(lx), int(ly)))
-    surf.blit(rot_bg, (rect.x + 1, rect.y + 1))
-    surf.blit(rot_fg, rect)
-
-
-# =============================================================================
-# 4. Main Application & Interactive Double-Click Settings Overlay
-# =============================================================================
 class PrayerClockApp:
-    def __init__(self):
-        pygame.init()
-        info = pygame.display.Info()
-        self.screen_w = 1280
-        self.screen_h = 720
-        self.screen = pygame.display.set_mode(
-            (1280, 720), pygame.NOFRAME
-        )
-        pygame.display.set_caption("Astronomical Prayer Clock")
+    def __init__(self, width=1920, height=1080):
+        self.width = width
+        self.height = height
 
-        self.cfg = load_settings()
+        # Default settings matching web app
+        self.settings = {
+            "city_idx": 0,
+            "custom_city": None,
+            "theme": "light",         # "light" | "dark"
+            "tick_mode": "standard",  # "standard" | "seasonal_plain" | "seasonal_arabic" | "seasonal_time"
+            "moon_mode": "clock_time",# "clock_time" | "elongation"
+            "star_mode": "transit",   # "off" | "transit" | "live"
+        }
+        self._load_settings()
+
+        # Modal UI state (opened via double-click anywhere; closed via Done button)
         self.settings_open = False
-        self.last_mouse_activity = time.monotonic()
-        self.last_click_time = 0.0
-        self.last_click_pos = (0, 0)
-        self.status_msg = ""
-        self.buttons = []
+        self.ui_rects = {}
+        self.typing_coords = False
+        self.coord_buffer = ""
 
-        # Simulation / Speed-up state (always starts at 1x Live on boot)
-        self.speed_idx = 0
-        self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
-        self.last_loop_mono = time.monotonic()
+        # Preload fonts
+        self.font_time_big = pygame.font.SysFont("dejavusans", 62, bold=True)
+        self.font_dates = pygame.font.SysFont("dejavusans", 24, bold=True)
+        self.font_loc = pygame.font.SysFont("dejavusans", 22, bold=False)
 
-        self.dial_size = min(self.screen_w, self.screen_h)
-        self.dial_surface = pygame.Surface((self.dial_size, self.dial_size))
+        # Prayer name & time fonts scaled cleanly to 1080p (matching 24px / 20px web proportions)
+        self.font_prayer_name = pygame.font.SysFont("dejavusans", 32, bold=True)
+        self.font_prayer_time = pygame.font.SysFont("dejavusans", 26, bold=True)
 
-        reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        bld = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        self.font_title = pygame.font.Font(bld, 20)
-        self.font_sub = pygame.font.Font(reg, 14)
-        self.font_prayer = pygame.font.Font(bld, 13)
-        self.font_tick_time = pygame.font.Font(bld, 10)
-        self.font_ui = pygame.font.Font(bld, 15)
-        self.font_ui_sm = pygame.font.Font(reg, 13)
+        self.font_dial_time = pygame.font.SysFont("dejavusans", 15, bold=True)
+        self.font_dial_arabic = self._load_arabic_font(20)
 
-        arabic_path = "/usr/share/fonts/truetype/arabeyes/ae_AlArabiya.ttf"
-        if os.path.exists(arabic_path):
-            self.font_arabic = pygame.font.Font(arabic_path, 14)
-        else:
-            self.font_arabic = pygame.font.SysFont("dejavusans", 13, bold=True)
+        self.font_modal_title = pygame.font.SysFont("dejavusans", 30, bold=True)
+        self.font_modal_label = pygame.font.SysFont("dejavusans", 22, bold=True)
+        self.font_modal_val = pygame.font.SysFont("dejavusans", 21, bold=True)
+        self.font_modal_hint = pygame.font.SysFont("dejavusans", 17, bold=False)
 
-        self.cached_day_key = ""
-        self.cached_astro = None
+    def _load_arabic_font(self, size):
+        for name in ("dejavusans", "notosansarabic", "amiri", "freesans"):
+            f = pygame.font.SysFont(name, size, bold=True)
+            if f:
+                return f
+        return pygame.font.SysFont(None, size)
 
-    def active_location(self):
-        if self.cfg.get("custom_city") and self.cfg.get("city_idx") == -1:
-            return self.cfg["custom_city"]
-        idx = max(0, min(len(CITIES) - 1, int(self.cfg.get("city_idx", 0))))
-        return CITIES[idx]
+    def _load_settings(self):
+        if os.path.exists(SETTINGS_PATH):
+            try:
+                with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.settings.update(data)
+            except Exception:
+                pass
 
-    def effective_now(self):
-        return self.sim_time_sec
+    def _save_settings(self):
+        try:
+            with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+                json.dump(self.settings, f, indent=2)
+        except Exception:
+            pass
 
-    def get_astro_for_day(self, now_sec, loc, offset_hours):
-        dt = shifted_dt(now_sec, offset_hours)
-        key = f"{loc['name']}_{dt.year}-{dt.month}-{dt.day}"
-        if key != self.cached_day_key or self.cached_astro is None:
-            midday_utc = (
-                datetime.datetime(
-                    dt.year, dt.month, dt.day, 12, 0, 0, tzinfo=datetime.timezone.utc
-                ).timestamp()
-                - loc["lon"] * 240.0
+    def get_location(self):
+        if self.settings.get("custom_city"):
+            return self.settings["custom_city"]
+        idx = self.settings.get("city_idx", 0) % len(OFFLINE_CITIES)
+        return OFFLINE_CITIES[idx]
+
+    @staticmethod
+    def hours_to_angle(hours_decimal):
+        return -math.pi / 2.0 + ((hours_decimal - 12.0) / 24.0) * (2.0 * math.pi)
+
+    def dt_to_angle(self, dt_utc, tz):
+        local_dt = dt_utc.astimezone(tz)
+        h_dec = local_dt.hour + local_dt.minute / 60.0 + local_dt.second / 3600.0
+        return self.hours_to_angle(h_dec)
+
+    @staticmethod
+    def format_time(dt_utc, tz):
+        local_dt = dt_utc.astimezone(tz)
+        return local_dt.strftime("%-I:%M %p")
+
+    def _draw_aa_pie(self, surf, cx, cy, r, a_start, a_end, color, alpha=230):
+        # Smooth polygon wedge on alpha surface
+        while a_end < a_start:
+            a_end += 2.0 * math.pi
+        span = a_end - a_start
+        if span <= 0.001:
+            return
+        steps = max(12, int(span * 45))
+        pts = [(cx, cy)]
+        for i in range(steps + 1):
+            ang = a_start + (i / steps) * span
+            pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+        layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        pygame.draw.polygon(layer, (*color, alpha), pts)
+        surf.blit(layer, (0, 0))
+
+    def _draw_tick_mark(self, surf, cx, cy, r, angle, is_major, stroke_color):
+        inner_r = r * (0.942 if is_major else 0.964)
+        lw = 4 if is_major else 2
+        x1, y1 = cx + inner_r * math.cos(angle), cy + inner_r * math.sin(angle)
+        x2, y2 = cx + r * math.cos(angle), cy + r * math.sin(angle)
+        pygame.draw.line(surf, (15, 23, 42), (x1, y1), (x2, y2), lw + 2)
+        pygame.draw.line(surf, stroke_color, (x1, y1), (x2, y2), lw)
+
+    def _draw_radial_label(self, surf, cx, cy, r, angle, text, is_daylight, font_obj):
+        label_r = r * 0.855
+        lx = cx + label_r * math.cos(angle)
+        ly = cy + label_r * math.sin(angle)
+
+        deg = -math.degrees(angle)
+        if math.cos(angle) < 0:
+            deg += 180.0
+
+        fg = (15, 23, 42) if is_daylight else (248, 250, 252)
+        bg = (255, 255, 255) if is_daylight else (11, 15, 25)
+
+        txt_bg = font_obj.render(text, True, bg)
+        txt_fg = font_obj.render(text, True, fg)
+        rot_bg = pygame.transform.rotozoom(txt_bg, deg, 1.0)
+        rot_fg = pygame.transform.rotozoom(txt_fg, deg, 1.0)
+
+        rect_bg = rot_bg.get_rect(center=(int(lx + 1), int(ly + 1)))
+        rect_fg = rot_fg.get_rect(center=(int(lx), int(ly)))
+        surf.blit(rot_bg, rect_bg)
+        surf.blit(rot_fg, rect_fg)
+
+    def _draw_night_starscape(self, surf, cx, cy, r, star_mode, now_utc, times, lat, lon, tz, has_inner_labels):
+        if star_mode == "off":
+            return
+
+        max_star_r = r * (0.77 if has_inner_labels else 0.92)
+        min_star_r = r * 0.16
+        isha_ang = self.dt_to_angle(times["isha"], tz)
+        fajr_ang = self.dt_to_angle(times["fajr"], tz)
+
+        # Render starfield onto an SRCALPHA layer masked strictly to the Isha -> Fajr sector
+        star_layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        mask_layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+
+        a0 = isha_ang
+        a1 = fajr_ang
+        while a1 < a0:
+            a1 += 2.0 * math.pi
+        span = a1 - a0
+        steps = max(16, int(span * 45))
+        wedge_pts = [(cx, cy)]
+        for i in range(steps + 1):
+            ang = a0 + (i / steps) * span
+            wedge_pts.append((cx + max_star_r * math.cos(ang), cy + max_star_r * math.sin(ang)))
+        pygame.draw.polygon(mask_layer, (255, 255, 255, 255), wedge_pts)
+
+        projected = {}
+        if star_mode == "transit":
+            solar_midnight = times["solarNoon"] + datetime.timedelta(hours=12)
+            for star_id, ra_h, dec_deg, mag, color in STARS:
+                max_alt_deg = 90.0 - abs(lat - dec_deg)
+                if max_alt_deg <= 3.0:
+                    continue
+                transit_dt = get_star_transit_dt(ra_h, solar_midnight, lon)
+                ang = self.dt_to_angle(transit_dt, tz)
+                alt_norm = max(0.0, min(1.0, max_alt_deg / 90.0))
+                rad_px = max_star_r - alt_norm * (max_star_r - min_star_r)
+                projected[star_id] = (cx + rad_px * math.cos(ang), cy + rad_px * math.sin(ang), mag, color)
+        elif star_mode == "live":
+            for star_id, ra_h, dec_deg, mag, color in STARS:
+                alt_rad, az_rad = get_star_horizontal(ra_h, dec_deg, now_utc, lat, lon)
+                if alt_rad <= 0.03:
+                    continue
+                az_norm = max(-0.15, min(1.15, (az_rad + math.pi / 2.0) / math.pi))
+                ang = a0 + az_norm * span
+                alt_deg = math.degrees(alt_rad)
+                alt_norm = max(0.0, min(1.0, alt_deg / 90.0))
+                rad_px = max_star_r - alt_norm * (max_star_r - min_star_r)
+                projected[star_id] = (cx + rad_px * math.cos(ang), cy + rad_px * math.sin(ang), mag, color)
+
+        # Faint constellation stick-figure lines
+        for id_a, id_b in CONSTELLATION_LINES:
+            if id_a not in projected or id_b not in projected:
+                continue
+            ax, ay, _, _ = projected[id_a]
+            bx, by, _, _ = projected[id_b]
+            if math.hypot(ax - bx, ay - by) > r * 0.65:
+                continue
+            pygame.draw.line(star_layer, (148, 163, 184, 65), (int(ax), int(ay)), (int(bx), int(by)), 1)
+
+        # Bright stars sized by magnitude
+        for sx, sy, mag, color in projected.values():
+            rad_star = max(1.5, 4.4 - mag * 0.72)
+            if mag < 1.2:
+                pygame.draw.circle(star_layer, (226, 232, 240, 42), (int(sx), int(sy)), int(rad_star * 2.3))
+            pygame.draw.circle(star_layer, (*color, 245), (int(sx), int(sy)), max(1, int(round(rad_star))))
+
+        star_layer.blit(mask_layer, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        surf.blit(star_layer, (0, 0))
+
+    def _draw_realistic_moon(self, surf, x, y, radius, fraction, phase, is_daytime, sun_angle, alpha_mult=1.0):
+        # Sky-Adaptive Daytime Ghost + Lunar Maria Moon rotated toward Sun hand
+        size = int(radius * 2.6)
+        mid = size // 2
+        moon_surf = pygame.Surface((size, size), pygame.SRCALPHA)
+
+        # 1. Base disc: translucent in daytime (sky shows through unlit half), dark slate at night
+        base_rgba = (30, 41, 59, 36) if is_daytime else (22, 32, 51, 245)
+        pygame.draw.circle(moon_surf, base_rgba, (mid, mid), int(radius))
+
+        # 2. Lit lunar phase polygon
+        lit_surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        is_waxing = phase <= 0.5
+        steps = 60
+        pts = []
+        for i in range(steps + 1):
+            theta = -math.pi / 2.0 + (i / steps) * math.pi
+            px = mid + (1 if is_waxing else -1) * radius * math.cos(theta)
+            py = mid + radius * math.sin(theta)
+            pts.append((px, py))
+        k = 1.0 - 2.0 * fraction
+        for i in range(steps, -1, -1):
+            theta = -math.pi / 2.0 + (i / steps) * math.pi
+            px = mid + (1 if is_waxing else -1) * (radius * k) * math.cos(theta)
+            py = mid + radius * math.sin(theta)
+            pts.append((px, py))
+
+        if len(pts) >= 3:
+            pygame.draw.polygon(lit_surf, (255, 255, 255, 255), pts)
+
+            # Subtle lunar maria patches clipped onto lit phase
+            maria_surf = pygame.Surface((size, size), pygame.SRCALPHA)
+            pygame.draw.ellipse(
+                maria_surf, (148, 163, 184, 90),
+                pygame.Rect(mid - radius * 0.54, mid - radius * 0.47, radius * 0.64, radius * 0.44)
             )
-            midnight_utc = datetime.datetime(
-                dt.year, dt.month, dt.day, 0, 0, 0, tzinfo=datetime.timezone.utc
-            ).timestamp()
-            self.cached_astro = {
-                "times": compute_sun_times(midday_utc, loc["lat"], loc["lon"]),
-                "prev_times": compute_sun_times(
-                    midday_utc - DAY_SEC, loc["lat"], loc["lon"]
-                ),
-                "next_times": compute_sun_times(
-                    midday_utc + DAY_SEC, loc["lat"], loc["lon"]
-                ),
-                "moon_times": compute_moon_times(
-                    midnight_utc, loc["lat"], loc["lon"]
-                ),
-            }
-            self.cached_day_key = key
-        return self.cached_astro
+            pygame.draw.ellipse(
+                maria_surf, (148, 163, 184, 85),
+                pygame.Rect(mid - radius * 0.06, mid - radius * 0.40, radius * 0.48, radius * 0.56)
+            )
+            pygame.draw.ellipse(
+                maria_surf, (148, 163, 184, 80),
+                pygame.Rect(mid - radius * 0.33, mid + radius * 0.12, radius * 0.56, radius * 0.32)
+            )
+            lit_surf.blit(maria_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            moon_surf.blit(lit_surf, (0, 0))
 
-    def render_clock_surface(self):
-        surf = self.dial_surface
-        surf.fill(BG_COLOR)
+        # 3. Crisp outline
+        rim_color = (51, 65, 85, 255) if is_daytime else (203, 213, 225, 255)
+        pygame.draw.circle(moon_surf, rim_color, (mid, mid), int(radius), 2)
 
-        S = self.dial_size
-        cx = S // 2
-        cy = int(S * 0.53)
-        R = int(S * 0.355)
+        # Rotate lit limb toward Sun direction on dial
+        rot_deg = -math.degrees(sun_angle + math.pi)
+        rotated = pygame.transform.rotozoom(moon_surf, rot_deg, 1.0)
+        if alpha_mult < 1.0:
+            rotated.set_alpha(int(255 * alpha_mult))
+        rect = rotated.get_rect(center=(int(x), int(y)))
+        surf.blit(rotated, rect)
 
-        now_sec = self.effective_now()
-        loc = self.active_location()
-        offset_hours = get_effective_offset_hours(now_sec, loc)
-        astro = self.get_astro_for_day(now_sec, loc, offset_hours)
+    def _draw_prayer_label(self, surf, cx, cy, r, angle, title, time_str, is_dark):
+        vertical_factor = abs(math.sin(angle))
+        label_r = r + 76 - vertical_factor * 22
+        lx = cx + label_r * math.cos(angle)
+        ly = cy + label_r * math.sin(angle)
 
-        times = astro["times"]
-        prev_times = astro["prev_times"]
-        next_times = astro["next_times"]
-        moon_rise, moon_set = astro["moon_times"]
-        moon_frac, moon_phase = compute_moon_illumination(now_sec)
+        title_color = (255, 255, 255) if is_dark else (15, 23, 42)
+        time_color = (226, 232, 240) if is_dark else (51, 65, 85)
 
-        tick_mode = TICK_MODES[self.cfg.get("tick_mode_idx", 0) % len(TICK_MODES)][0]
+        t_surf = self.font_prayer_name.render(title, True, title_color)
+        m_surf = self.font_prayer_time.render(time_str, True, time_color)
+
+        surf.blit(t_surf, t_surf.get_rect(center=(int(lx), int(ly - 18))))
+        surf.blit(m_surf, m_surf.get_rect(center=(int(lx), int(ly + 18))))
+
+    def draw(self, surf):
+        loc = self.get_location()
+        lat, lon, tz_name, loc_name = loc["lat"], loc["lon"], loc["tz"], loc["name"]
+        tz = ZoneInfo(tz_name)
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        now_local = now_utc.astimezone(tz)
+
+        is_dark = self.settings["theme"] == "dark"
+        tick_mode = self.settings["tick_mode"]
+        moon_mode = self.settings["moon_mode"]
+        star_mode = self.settings["star_mode"]
         is_seasonal = tick_mode.startswith("seasonal_")
         has_inner_labels = tick_mode in ("seasonal_arabic", "seasonal_time")
 
-        # 1. Night background circle
-        pygame.draw.circle(surf, NIGHT_COLOR, (cx, cy), R)
+        # Background
+        bg_color = (11, 15, 25) if is_dark else (214, 209, 196)  # #0B0F19 vs #D6D1C4
+        surf.fill(bg_color)
 
-        # 2. Prayer sky wedges
-        def draw_prayer_wedge(t1, t2, color, name):
-            a1 = unix_to_angle(t1, offset_hours)
-            a2 = unix_to_angle(t2, offset_hours)
-            draw_filled_wedge(surf, cx, cy, R, a1, a2, color)
+        # Reference solar mid-days
+        ref_midday = datetime.datetime(
+            now_local.year, now_local.month, now_local.day, 12, 0, 0, tzinfo=datetime.timezone.utc
+        ) - datetime.timedelta(seconds=lon * 240.0)
+        prev_midday = ref_midday - datetime.timedelta(days=1)
+        next_midday = ref_midday + datetime.timedelta(days=1)
 
-            label_r = R + int(S * 0.068)
-            lx = int(cx + label_r * math.cos(a1))
-            ly = int(cy + label_r * math.sin(a1))
-            lbl1 = self.font_prayer.render(name, True, WHITE)
-            lbl2 = self.font_prayer.render(
-                format_time_ampm(t1, offset_hours), True, MUTED
-            )
-            surf.blit(lbl1, lbl1.get_rect(center=(lx, ly - 8)))
-            surf.blit(lbl2, lbl2.get_rect(center=(lx, ly + 8)))
+        times = get_sun_times(ref_midday, lat, lon)
+        prev_times = get_sun_times(prev_midday, lat, lon)
+        next_times = get_sun_times(next_midday, lat, lon)
+        asr_time = compute_asr_time(times["solarNoon"], lat, lon)
 
-        draw_prayer_wedge(times["fajr"], times["sunrise"], FAJR_COLOR, "Fajr")
-        draw_prayer_wedge(times["sunrise"], times["dhuhr"], SUNRISE_COLOR, "Sunrise")
-        draw_prayer_wedge(times["dhuhr"], times["asr"], DHUHR_COLOR, "Dhuhr")
-        draw_prayer_wedge(times["asr"], times["maghrib"], ASR_COLOR, "Asr")
-        draw_prayer_wedge(times["maghrib"], times["isha"], MAGHRIB_COLOR, "Maghrib")
+        _, moon_alt = get_moon_position(now_utc, lat, lon)
+        moon_frac, moon_phase = get_moon_illumination(now_utc)
+        is_moon_above = moon_alt > 0.0
 
-        # Label Isha boundary
-        isha_a = unix_to_angle(times["isha"], offset_hours)
-        label_r = R + int(S * 0.068)
-        ix = int(cx + label_r * math.cos(isha_a))
-        iy = int(cy + label_r * math.sin(isha_a))
-        lbl_i1 = self.font_prayer.render("Isha", True, WHITE)
-        lbl_i2 = self.font_prayer.render(
-            format_time_ampm(times["isha"], offset_hours), True, MUTED
-        )
-        surf.blit(lbl_i1, lbl_i1.get_rect(center=(ix, iy - 8)))
-        surf.blit(lbl_i2, lbl_i2.get_rect(center=(ix, iy + 8)))
+        # Dial geometry centered below the 3-line header
+        cx = self.width // 2
+        cy = 605
+        r = 385
 
-        # 3. Inner Lunar Orbit & Phase Icon
-        moon_orbit_r = R * 0.46
-        if moon_rise is not None and moon_set is not None:
-            ra = unix_to_angle(moon_rise, offset_hours)
-            sa = unix_to_angle(moon_set, offset_hours)
-            draw_dashed_arc(surf, cx, cy, moon_orbit_r, ra, sa, (203, 213, 225), 2)
-            span = sa - ra
-            while span < 0:
-                span += 2.0 * PI
-            ta = ra + span / 2.0
-            draw_moon_icon(
-                surf,
-                cx + moon_orbit_r * math.cos(ta),
-                cy + moon_orbit_r * math.sin(ta),
-                R * 0.055,
-                moon_frac,
-                moon_phase,
-            )
+        # 1. Night base circle + starscape
+        pygame.draw.circle(surf, (17, 24, 39), (cx, cy), r)
+        self._draw_night_starscape(surf, cx, cy, r, star_mode, now_utc, times, lat, lon, tz, has_inner_labels)
 
-        # 4. Outer Rim & Tick Marks
-        pygame.draw.circle(surf, RIM_COLOR, (cx, cy), R, 2)
+        # 2. Sky prayer wedges + balanced outer labels
+        wedges = [
+            (times["fajr"], times["sunrise"], (135, 206, 250), "Fajr"),
+            (times["sunrise"], times["solarNoon"], (255, 250, 205), "Sunrise"),
+            (times["solarNoon"], asr_time, (255, 215, 0), "Dhuhr"),
+            (asr_time, times["sunset"], (255, 179, 71), "Asr"),
+            (times["sunset"], times["isha"], (30, 58, 138), "Maghrib"),
+        ]
+        for start_dt, end_dt, color, label in wedges:
+            a_s = self.dt_to_angle(start_dt, tz)
+            a_e = self.dt_to_angle(end_dt, tz)
+            self._draw_aa_pie(surf, cx, cy, r, a_s, a_e, color, alpha=230)
+            self._draw_prayer_label(surf, cx, cy, r, a_s, label, self.format_time(start_dt, tz), is_dark)
 
-        def draw_tick(angle, major, color):
-            ir = R * (0.942 if major else 0.964)
-            lw = 3 if major else 2
-            ca, sa_sin = math.cos(angle), math.sin(angle)
-            p1 = (int(cx + ir * ca), int(cy + ir * sa_sin))
-            p2 = (int(cx + R * ca), int(cy + R * sa_sin))
-            pygame.draw.line(surf, DARK_INK, p1, p2, lw + 2)
-            pygame.draw.line(surf, color, p1, p2, lw)
+        isha_ang = self.dt_to_angle(times["isha"], tz)
+        self._draw_prayer_label(surf, cx, cy, r, isha_ang, "Isha", self.format_time(times["isha"], tz), is_dark)
 
-        subtitle_extra = ""
+        # 3. Outer rim & perimeter ticks
+        rim_color = (229, 231, 235) if is_dark else (71, 85, 105)
+        pygame.draw.circle(surf, rim_color, (cx, cy), r, 3)
+
+        active_arabic_hour = None
         if is_seasonal:
             day_start = times["sunrise"]
-            day_end = times["maghrib"]
+            day_end = times["sunset"]
             next_sunrise = next_times["sunrise"]
-            day_hour = (day_end - day_start) / 12.0
-            night_hour = (next_sunrise - day_end) / 12.0
+            day_step = (day_end - day_start) / 12.0
+            night_step = (next_sunrise - day_end) / 12.0
 
             for i in range(12):
-                t_tick = day_start + i * day_hour
-                ang = unix_to_angle(t_tick, offset_hours)
-                draw_tick(ang, i % 3 == 0, (253, 224, 71))
+                t_dt = day_start + day_step * i
+                t_ang = self.dt_to_angle(t_dt, tz)
+                self._draw_tick_mark(surf, cx, cy, r, t_ang, i % 3 == 0, (253, 224, 71))
                 if tick_mode == "seasonal_arabic":
-                    mid_ang = unix_to_angle(day_start + (i + 0.5) * day_hour, offset_hours)
-                    ar_txt = shape_arabic_visual(DAY_HOURS_ARABIC[i][0])
-                    draw_radial_label(surf, self.font_arabic, cx, cy, R * 0.855, mid_ang, ar_txt, True)
+                    m_ang = self.dt_to_angle(day_start + day_step * (i + 0.5), tz)
+                    self._draw_radial_label(surf, cx, cy, r, m_ang, DAY_HOURS_ARABIC[i][0], True, self.font_dial_arabic)
                 elif tick_mode == "seasonal_time":
-                    draw_radial_label(
-                        surf, self.font_tick_time, cx, cy, R * 0.855, ang,
-                        format_time_ampm(t_tick, offset_hours), True
-                    )
+                    self._draw_radial_label(surf, cx, cy, r, t_ang, self.format_time(t_dt, tz), True, self.font_dial_time)
 
             for i in range(12):
-                t_tick = day_end + i * night_hour
-                ang = unix_to_angle(t_tick, offset_hours)
-                draw_tick(ang, i % 3 == 0, (147, 197, 253))
+                t_dt = day_end + night_step * i
+                t_ang = self.dt_to_angle(t_dt, tz)
+                self._draw_tick_mark(surf, cx, cy, r, t_ang, i % 3 == 0, (147, 197, 253))
                 if tick_mode == "seasonal_arabic":
-                    mid_ang = unix_to_angle(day_end + (i + 0.5) * night_hour, offset_hours)
-                    ar_txt = shape_arabic_visual(NIGHT_HOURS_ARABIC[i][0])
-                    draw_radial_label(surf, self.font_arabic, cx, cy, R * 0.855, mid_ang, ar_txt, False)
+                    m_ang = self.dt_to_angle(day_end + night_step * (i + 0.5), tz)
+                    self._draw_radial_label(surf, cx, cy, r, m_ang, NIGHT_HOURS_ARABIC[i][0], False, self.font_dial_arabic)
                 elif tick_mode == "seasonal_time":
-                    draw_radial_label(
-                        surf, self.font_tick_time, cx, cy, R * 0.855, ang,
-                        format_time_ampm(t_tick, offset_hours), False
-                    )
+                    self._draw_radial_label(surf, cx, cy, r, t_ang, self.format_time(t_dt, tz), False, self.font_dial_time)
 
-            active_hr = None
-            if day_start <= now_sec < day_end:
-                idx = min(11, int((now_sec - day_start) / day_hour))
-                active_hr = DAY_HOURS_ARABIC[idx]
-            elif day_end <= now_sec < next_sunrise:
-                idx = min(11, int((now_sec - day_end) / night_hour))
-                active_hr = NIGHT_HOURS_ARABIC[idx]
-            elif now_sec < day_start:
-                prev_night_hr = (day_start - prev_times["maghrib"]) / 12.0
-                idx = max(0, min(11, int((now_sec - prev_times["maghrib"]) / prev_night_hr)))
-                active_hr = NIGHT_HOURS_ARABIC[idx]
-
-            cur_str = f" | Hour: {active_hr[1]}" if (tick_mode == "seasonal_arabic" and active_hr) else ""
-            subtitle_extra = f" | Day 1/12: {round(day_hour/60)}m · Night 1/12: {round(night_hour/60)}m{cur_str}"
+            if day_start <= now_utc < day_end:
+                idx = min(11, int((now_utc - day_start) / day_step))
+                active_arabic_hour = DAY_HOURS_ARABIC[idx]
+            elif day_end <= now_utc < next_sunrise:
+                idx = min(11, int((now_utc - day_end) / night_step))
+                active_arabic_hour = NIGHT_HOURS_ARABIC[idx]
+            elif now_utc < day_start:
+                prev_night_step = (day_start - prev_times["sunset"]) / 12.0
+                idx = max(0, min(11, int((now_utc - prev_times["sunset"]) / prev_night_step)))
+                active_arabic_hour = NIGHT_HOURS_ARABIC[idx]
         else:
             for h in range(24):
-                ang = -PI / 2.0 + ((h - 12.0) / 24.0) * (2.0 * PI)
-                draw_tick(ang, h % 3 == 0, WHITE)
+                self._draw_tick_mark(surf, cx, cy, r, self.hours_to_angle(h), h % 3 == 0, (248, 250, 252))
 
-        # 5. Sun Hand (always visible) & Sun Icon (Fajr -> Isha only)
-        sun_visible = times["fajr"] <= now_sec <= times["isha"]
-        sun_orbit_r = R * (0.72 if has_inner_labels else 0.85)
-        hand_len = sun_orbit_r if sun_visible else R * (0.77 if has_inner_labels else 0.94)
-        sun_ang = unix_to_angle(now_sec, offset_hours)
+        # 4. Sun hand & Sun icon (only between Fajr and Isha)
+        is_sun_visible = times["fajr"] <= now_utc <= times["isha"]
+        sun_orbit_r = r * (0.72 if has_inner_labels else 0.85)
+        hand_len = sun_orbit_r if is_sun_visible else r * (0.77 if has_inner_labels else 0.94)
+        sun_ang = self.dt_to_angle(now_utc, tz)
 
-        hx = int(cx + hand_len * math.cos(sun_ang))
-        hy = int(cy + hand_len * math.sin(sun_ang))
-        pygame.draw.line(surf, (217, 119, 6), (cx, cy), (hx, hy), 3)
-
-        if sun_visible:
-            sx = int(cx + sun_orbit_r * math.cos(sun_ang))
-            sy = int(cy + sun_orbit_r * math.sin(sun_ang))
-            pygame.gfxdraw.filled_circle(surf, sx, sy, int(R * 0.088), (253, 224, 71, 90))
-            pygame.gfxdraw.filled_circle(surf, sx, sy, int(R * 0.066), (245, 158, 11))
-            pygame.gfxdraw.aacircle(surf, sx, sy, int(R * 0.066), (180, 83, 9))
-
-        # 6. Small Earth at Center
-        er = int(R * 0.042)
-        pygame.gfxdraw.filled_circle(surf, cx, cy, er, (37, 99, 235))
-        pygame.gfxdraw.aacircle(surf, cx, cy, er, (191, 219, 254))
-        pygame.gfxdraw.filled_ellipse(
-            surf, cx - int(er * 0.28), cy - int(er * 0.18), int(er * 0.38), int(er * 0.24), (22, 163, 74)
-        )
-        pygame.gfxdraw.filled_ellipse(
-            surf, cx + int(er * 0.32), cy + int(er * 0.25), int(er * 0.32), int(er * 0.20), (22, 163, 74)
+        pygame.draw.line(
+            surf, (217, 119, 6),
+            (cx, cy),
+            (int(cx + hand_len * math.cos(sun_ang)), int(cy + hand_len * math.sin(sun_ang))),
+            5,
         )
 
-        # 7. Header Title & Date/Moon Readout
-        speed_label, speed_mult = SPEED_PRESETS[self.speed_idx]
-        speed_tag = f"  [{speed_label}]" if speed_mult != 1.0 else ""
-        title_surf = self.font_title.render(
-            f"Astronomical Prayer Clock — {loc['name']}{speed_tag}", True, WHITE
-        )
-        sub_surf = self.font_sub.render(
-            f"{format_date_str(now_sec, offset_hours)} | {format_time_ampm(now_sec, offset_hours)} | Moon: {round(moon_frac * 100)}%{subtitle_extra}",
-            True,
-            MUTED,
-        )
-        surf.blit(title_surf, title_surf.get_rect(center=(cx, int(S * 0.032))))
-        surf.blit(sub_surf, sub_surf.get_rect(center=(cx, int(S * 0.064))))
+        if is_sun_visible:
+            sx = cx + sun_orbit_r * math.cos(sun_ang)
+            sy = cy + sun_orbit_r * math.sin(sun_ang)
+            glow = pygame.Surface((int(r * 0.22), int(r * 0.22)), pygame.SRCALPHA)
+            gmid = glow.get_width() // 2
+            pygame.draw.circle(glow, (253, 224, 71, 95), (gmid, gmid), int(r * 0.088))
+            surf.blit(glow, glow.get_rect(center=(int(sx), int(sy))))
 
-    def add_btn(self, rect, label, callback, bg=(31, 41, 55), fg=WHITE):
-        pygame.draw.rect(self.screen, bg, rect, border_radius=8)
-        pygame.draw.rect(self.screen, (75, 85, 99), rect, 1, border_radius=8)
-        txt = self.font_ui.render(label, True, fg)
-        self.screen.blit(txt, txt.get_rect(center=rect.center))
-        self.buttons.append((rect, callback))
+            pygame.draw.circle(surf, (245, 158, 11), (int(sx), int(sy)), int(r * 0.066))
+            pygame.draw.circle(surf, (180, 83, 9), (int(sx), int(sy)), int(r * 0.066), 3)
 
-    def draw_settings_overlay(self):
-        self.buttons = []
-        pw, ph = min(650, self.screen_w - 40), min(575, self.screen_h - 30)
-        px = (self.screen_w - pw) // 2
-        py = (self.screen_h - ph) // 2
-
-        panel = pygame.Rect(px, py, pw, ph)
-        pygame.draw.rect(self.screen, (17, 24, 39), panel, border_radius=14)
-        pygame.draw.rect(self.screen, (107, 114, 128), panel, 2, border_radius=14)
-
-        loc = self.active_location()
-        tick_label = TICK_MODES[self.cfg.get("tick_mode_idx", 0) % len(TICK_MODES)][1]
-        speed_label = SPEED_PRESETS[self.speed_idx][0]
-
-        header = self.font_title.render("Clock Settings (Auto-closes in 60s)", True, GOLD)
-        self.screen.blit(header, (px + 20, py + 16))
-
-        y = py + 56
-        row_h = 52
-
-        # Row 1: Location cycle + Wi-Fi auto-detect
-        lbl1 = self.font_ui.render(f"Location: {loc['name']}", True, WHITE)
-        self.screen.blit(lbl1, (px + 20, y + 10))
-        self.add_btn(pygame.Rect(px + pw - 270, y, 75, 38), "< Prev", lambda: self.cycle_city(-1))
-        self.add_btn(pygame.Rect(px + pw - 190, y, 75, 38), "Next >", lambda: self.cycle_city(1))
-        self.add_btn(
-            pygame.Rect(px + pw - 110, y, 90, 38),
-            "Wi-Fi GPS",
-            self.trigger_wifi_locate,
-            bg=(30, 58, 138),
-            fg=(191, 219, 254),
-        )
-        y += row_h
-
-        # Row 2: Tick Mode
-        lbl2 = self.font_ui.render(f"Ticks: {tick_label}", True, WHITE)
-        self.screen.blit(lbl2, (px + 20, y + 10))
-        self.add_btn(pygame.Rect(px + pw - 180, y, 160, 38), "Change Mode", self.cycle_tick_mode)
-        y += row_h
-
-        # Row 3: Time Speed-Up Testing Controls
-        lbl_spd = self.font_ui.render(f"Time Speed: {speed_label}", True, WHITE)
-        self.screen.blit(lbl_spd, (px + 20, y + 10))
-        self.add_btn(pygame.Rect(px + pw - 295, y, 65, 38), "< Slower", lambda: self.cycle_speed(-1))
-        self.add_btn(pygame.Rect(px + pw - 224, y, 65, 38), "Faster >", lambda: self.cycle_speed(1))
-        self.add_btn(
-            pygame.Rect(px + pw - 150, y, 130, 38),
-            "Reset to Now",
-            self.reset_to_now,
-            bg=(180, 83, 9),
-        )
-        y += row_h
-
-        # Row 4: Screen Orientation (0, 90, 180, 270)
-        rot = self.cfg.get("rotation", 0)
-        lbl3 = self.font_ui.render(f"Orientation: {rot}°", True, WHITE)
-        self.screen.blit(lbl3, (px + 20, y + 10))
-        self.add_btn(pygame.Rect(px + pw - 180, y, 160, 38), "Rotate +90°", self.rotate_90)
-        y += row_h
-
-        # Row 5: X / Y Position Offset
-        ox, oy = self.cfg.get("offset_x", 0), self.cfg.get("offset_y", 0)
-        lbl4 = self.font_ui.render(f"Position X: {ox}px  Y: {oy}px", True, WHITE)
-        self.screen.blit(lbl4, (px + 20, y + 10))
-        self.add_btn(pygame.Rect(px + pw - 265, y, 52, 38), "Left", lambda: self.nudge_pos(-15, 0))
-        self.add_btn(pygame.Rect(px + pw - 208, y, 52, 38), "Right", lambda: self.nudge_pos(15, 0))
-        self.add_btn(pygame.Rect(px + pw - 151, y, 45, 38), "Up", lambda: self.nudge_pos(0, -15))
-        self.add_btn(pygame.Rect(px + pw - 101, y, 52, 38), "Down", lambda: self.nudge_pos(0, 15))
-        self.add_btn(pygame.Rect(px + pw - 44, y, 28, 38), "0", self.reset_pos)
-        y += row_h
-
-        # Row 6: Offline Date & Time Adjuster
-        now_sec = self.effective_now()
-        off_h = get_effective_offset_hours(now_sec, loc)
-        cur_str = f"{format_date_str(now_sec, off_h)} {format_time_ampm(now_sec, off_h)}"
-        lbl5 = self.font_ui_sm.render(f"Clock: {cur_str}", True, GOLD)
-        self.screen.blit(lbl5, (px + 20, y + 12))
-        self.add_btn(pygame.Rect(px + pw - 255, y, 58, 38), "-1 Day", lambda: self.adjust_time(-86400))
-        self.add_btn(pygame.Rect(px + pw - 192, y, 58, 38), "+1 Day", lambda: self.adjust_time(86400))
-        self.add_btn(pygame.Rect(px + pw - 129, y, 52, 38), "-1 Hr", lambda: self.adjust_time(-3600))
-        self.add_btn(pygame.Rect(px + pw - 72, y, 52, 38), "+1 Hr", lambda: self.adjust_time(3600))
-        y += row_h
-
-        # Row 7: Minute fine-tuning + Save & Close
-        self.add_btn(pygame.Rect(px + 20, y, 72, 38), "-10 Min", lambda: self.adjust_time(-600))
-        self.add_btn(pygame.Rect(px + 98, y, 72, 38), "+10 Min", lambda: self.adjust_time(600))
-        self.add_btn(pygame.Rect(px + 176, y, 68, 38), "-1 Min", lambda: self.adjust_time(-60))
-        self.add_btn(pygame.Rect(px + 250, y, 68, 38), "+1 Min", lambda: self.adjust_time(60))
-        self.add_btn(
-            pygame.Rect(px + pw - 140, y, 120, 38),
-            "Done & Save",
-            self.close_settings,
-            bg=(22, 163, 74),
-        )
-
-        if self.status_msg:
-            st = self.font_ui_sm.render(self.status_msg, True, (147, 197, 253))
-            self.screen.blit(st, (px + 20, py + ph - 28))
-
-    def cycle_city(self, delta):
-        idx = self.cfg.get("city_idx", 0)
-        idx = 0 if idx < 0 else (idx + delta) % len(CITIES)
-        self.cfg["city_idx"] = idx
-        self.cached_day_key = ""
-        self.status_msg = ""
-        save_settings(self.cfg)
-
-    def trigger_wifi_locate(self):
-        self.status_msg = "Checking Wi-Fi location..."
-        self.draw_frame()
-        pygame.display.flip()
-        try:
-            detected = detect_location_via_wifi()
-            self.cfg["custom_city"] = detected
-            self.cfg["city_idx"] = -1
-            self.cached_day_key = ""
-            save_settings(self.cfg)
-            self.status_msg = f"Saved: {detected['name']}"
-        except Exception as exc:
-            self.status_msg = f"Offline / Lookup failed: {exc}"
-
-    def cycle_tick_mode(self):
-        self._last_dial_draw = 0.0
-        self.cfg["tick_mode_idx"] = (self.cfg.get("tick_mode_idx", 0) + 1) % len(TICK_MODES)
-        save_settings(self.cfg)
-
-    def cycle_speed(self, delta):
-        self.speed_idx = (self.speed_idx + delta) % len(SPEED_PRESETS)
-
-    def reset_to_now(self):
-        self.speed_idx = 0
-        self.cfg["time_offset_sec"] = 0.0
-        self.sim_time_sec = time.time()
-        self.cached_day_key = ""
-        save_settings(self.cfg)
-
-    def rotate_90(self):
-        self.cfg["rotation"] = (self.cfg.get("rotation", 0) + 90) % 360
-        save_settings(self.cfg)
-
-    def nudge_pos(self, dx, dy):
-        self.cfg["offset_x"] = self.cfg.get("offset_x", 0) + dx
-        self.cfg["offset_y"] = self.cfg.get("offset_y", 0) + dy
-        save_settings(self.cfg)
-
-    def reset_pos(self):
-        self.cfg["offset_x"] = 0
-        self.cfg["offset_y"] = 0
-        save_settings(self.cfg)
-
-    def adjust_time(self, delta_sec):
-        self.sim_time_sec += delta_sec
-        self.cfg["time_offset_sec"] = self.sim_time_sec - time.time()
-        self.cached_day_key = ""
-        save_settings(self.cfg)
-
-    def close_settings(self):
-        self.settings_open = False
-        self.status_msg = ""
-        save_settings(self.cfg)
-
-    def draw_frame(self):
-        self.screen.fill(BG_COLOR)
-        now_m = time.monotonic()
-        if (
-            self.speed_idx != 0
-            or not hasattr(self, "_last_dial_draw")
-            or (now_m - self._last_dial_draw) >= 15.0
-            or self.cached_day_key == ""
-        ):
-            self.render_clock_surface()
-            self._last_dial_draw = now_m
-
-        rot = self.cfg.get("rotation", 0)
-        if rot in (90, 180, 270):
-            rotated = pygame.transform.rotate(self.dial_surface, -rot)
-        else:
-            rotated = self.dial_surface
-
-        dest = rotated.get_rect(
-            center=(
-                self.screen_w // 2 + self.cfg.get("offset_x", 0),
-                self.screen_h // 2 + self.cfg.get("offset_y", 0),
+        # 5. Sky-Adaptive Realistic Moon Icon
+        moon_orbit_r = r * 0.46
+        moon_r = r * 0.058
+        if moon_mode == "clock_time":
+            if is_moon_above:
+                mx = cx + moon_orbit_r * math.cos(sun_ang)
+                my = cy + moon_orbit_r * math.sin(sun_ang)
+                self._draw_realistic_moon(surf, mx, my, moon_r, moon_frac, moon_phase, is_sun_visible, sun_ang, 1.0)
+        elif moon_mode == "elongation":
+            elong_ang = sun_ang + get_moon_elongation_angle(now_utc)
+            mx = cx + moon_orbit_r * math.cos(elong_ang)
+            my = cy + moon_orbit_r * math.sin(elong_ang)
+            self._draw_realistic_moon(
+                surf, mx, my, moon_r, moon_frac, moon_phase, is_sun_visible, sun_ang,
+                1.0 if is_moon_above else 0.35
             )
-        )
-        self.screen.blit(rotated, dest)
 
+        # 6. Center Earth icon
+        earth_r = int(r * 0.042)
+        pygame.draw.circle(surf, (37, 99, 235), (cx, cy), earth_r)
+        pygame.draw.circle(surf, (191, 219, 254), (cx, cy), earth_r, 2)
+        pygame.draw.ellipse(surf, (22, 163, 74), pygame.Rect(cx - earth_r * 0.65, cy - earth_r * 0.42, earth_r * 0.75, earth_r * 0.48))
+        pygame.draw.ellipse(surf, (22, 163, 74), pygame.Rect(cx, cy + earth_r * 0.05, earth_r * 0.64, earth_r * 0.40))
+
+        # 7. Clean 3-Line Header (No Settings button in normal view)
+        time_color = (248, 250, 252) if is_dark else (15, 23, 42)
+        date_color = (251, 191, 36) if is_dark else (146, 64, 14)
+        loc_color = (203, 213, 225) if is_dark else (51, 65, 85)
+
+        time_str = now_local.strftime("%-I:%M %p")
+        hijri_str = gregorian_to_hijri_str(now_local)
+        greg_str = f"{now_local.strftime('%B')} {now_local.day}, {now_local.year}"
+        arabic_extra = f" · {active_arabic_hour[0]} ({active_arabic_hour[1]})" if (tick_mode == "seasonal_arabic" and active_arabic_hour) else ""
+
+        s_time = self.font_time_big.render(time_str, True, time_color)
+        s_dates = self.font_dates.render(f"{hijri_str} | {greg_str}", True, date_color)
+        s_loc = self.font_loc.render(f"{loc_name}{arabic_extra}", True, loc_color)
+
+        surf.blit(s_time, s_time.get_rect(center=(cx, 54)))
+        surf.blit(s_dates, s_dates.get_rect(center=(cx, 104)))
+        surf.blit(s_loc, s_loc.get_rect(center=(cx, 140)))
+
+        # 8. Modal Settings Dialog (only visible after double-clicking anywhere)
         if self.settings_open:
-            self.draw_settings_overlay()
+            self._draw_settings_modal(surf, is_dark)
 
-    def run(self):
-        clock = pygame.time.Clock()
-        running = True
+    def _draw_settings_modal(self, surf, is_dark):
+        self.ui_rects.clear()
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 140))
+        surf.blit(dim, (0, 0))
 
-        while running:
-            now_mono = time.monotonic()
-            dt_real = now_mono - self.last_loop_mono
-            self.last_loop_mono = now_mono
+        mw, mh = 760, 520
+        mx = (self.width - mw) // 2
+        my = (self.height - mh) // 2
+        modal_rect = pygame.Rect(mx, my, mw, mh)
+        self.ui_rects["modal"] = modal_rect
 
-            speed_mult = SPEED_PRESETS[self.speed_idx][1]
-            if speed_mult == 1.0:
-                self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
-            elif speed_mult > 0.0:
-                self.sim_time_sec += dt_real * speed_mult
+        panel_bg = (17, 24, 39) if is_dark else (235, 231, 222)
+        border_col = (75, 85, 99) if is_dark else (148, 163, 184)
+        label_col = (147, 197, 253) if is_dark else (51, 65, 85)
+        btn_bg = (31, 41, 55) if is_dark else (248, 250, 252)
+        btn_fg = (248, 250, 252) if is_dark else (15, 23, 42)
 
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    if self.settings_open:
-                        self.close_settings()
-                    else:
-                        running = False
-                elif event.type == pygame.MOUSEMOTION:
-                    self.last_mouse_activity = now_mono
-                    pygame.mouse.set_visible(True)
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    self.last_mouse_activity = now_mono
-                    pygame.mouse.set_visible(True)
-                    pos = event.pos
+        pygame.draw.rect(surf, panel_bg, modal_rect, border_radius=16)
+        pygame.draw.rect(surf, border_col, modal_rect, 2, border_radius=16)
 
-                    if self.settings_open:
-                        for rect, cb in self.buttons:
-                            if rect.collidepoint(pos):
-                                cb()
-                                break
-                    else:
-                        dt_click = now_mono - self.last_click_time
-                        dist_sq = (pos[0] - self.last_click_pos[0]) ** 2 + (
-                            pos[1] - self.last_click_pos[1]
-                        ) ** 2
-                        if dt_click <= 0.45 and dist_sq <= 1225:
-                            self.settings_open = True
-                            self.last_click_time = 0.0
-                        else:
-                            self.last_click_time = now_mono
-                            self.last_click_pos = pos
+        title_s = self.font_modal_title.render("Clock Settings", True, btn_fg)
+        surf.blit(title_s, (mx + 28, my + 22))
 
-            if self.settings_open and (now_mono - self.last_mouse_activity) >= 60.0:
-                self.close_settings()
+        tick_labels = {
+            "standard": "Standard 24h",
+            "seasonal_plain": "1/12 Day & Night",
+            "seasonal_arabic": "1/12 Day & Night (Arabic)",
+            "seasonal_time": "1/12 Day & Night (AM/PM)",
+        }
+        moon_labels = {
+            "clock_time": "Clock Time (Above Horizon)",
+            "elongation": "Celestial Angle (Elongation)",
+        }
+        star_labels = {
+            "off": "Off",
+            "transit": "Meridian Transit Strip (Opt 1)",
+            "live": "Live Night Sky (Opt 3)",
+        }
+        theme_labels = {
+            "light": "Light (Muted Stone)",
+            "dark": "Dark (Midnight Sky)",
+        }
 
-            if not self.settings_open and (now_mono - self.last_mouse_activity) >= 4.0:
-                pygame.mouse.set_visible(False)
+        loc_display = self.coord_buffer if self.typing_coords else self.get_location()["name"]
+        rows = [
+            ("city", "Location:", loc_display),
+            ("theme", "Theme:", theme_labels[self.settings["theme"]]),
+            ("tick_mode", "Perimeter Ticks:", tick_labels[self.settings["tick_mode"]]),
+            ("moon_mode", "Moon Display:", moon_labels[self.settings["moon_mode"]]),
+            ("star_mode", "Night Sky Stars:", star_labels[self.settings["star_mode"]]),
+        ]
 
-            self.draw_frame()
-            pygame.display.flip()
+        row_y = my + 82
+        for key, lbl, val in rows:
+            ls = self.font_modal_label.render(lbl, True, label_col)
+            surf.blit(ls, (mx + 28, row_y + 11))
 
-            # 12 FPS when fast-forwarding or settings open; 1 FPS when idle at 1x Live
-            target_fps = 12 if (self.settings_open or speed_mult != 1.0) else 1
-            clock.tick(target_fps)
+            box = pygame.Rect(mx + 240, row_y, mw - 272, 48)
+            self.ui_rects[key] = box
+            pygame.draw.rect(surf, btn_bg, box, border_radius=10)
+            pygame.draw.rect(surf, border_col, box, 2, border_radius=10)
 
-        pygame.quit()
+            vs = self.font_modal_val.render(val, True, btn_fg)
+            surf.blit(vs, (box.x + 16, box.y + 11))
+            row_y += 64
+
+        hint_txt = "Click any row to cycle options · Or type 'lat, lon' + Enter for custom coordinates"
+        hs = self.font_modal_hint.render(hint_txt, True, label_col)
+        surf.blit(hs, (mx + 28, my + mh - 95))
+
+        done_rect = pygame.Rect(mx + mw - 168, my + mh - 64, 136, 44)
+        self.ui_rects["done"] = done_rect
+        pygame.draw.rect(surf, (22, 163, 74), done_rect, border_radius=10)
+        ds = self.font_modal_val.render("Done", True, (255, 255, 255))
+        surf.blit(ds, ds.get_rect(center=done_rect.center))
+
+    def handle_click(self, x, y, is_double):
+        if is_double:
+            self.settings_open = not self.settings_open
+            self.typing_coords = False
+            if not self.settings_open:
+                self._save_settings()
+            return True
+
+        if not self.settings_open:
+            return False
+
+        pt = (x, y)
+        if "done" in self.ui_rects and self.ui_rects["done"].collidepoint(pt):
+            self.settings_open = False
+            self.typing_coords = False
+            self._save_settings()
+            return True
+
+        if "city" in self.ui_rects and self.ui_rects["city"].collidepoint(pt):
+            self.settings["custom_city"] = None
+            self.settings["city_idx"] = (self.settings.get("city_idx", 0) + 1) % len(OFFLINE_CITIES)
+            self.typing_coords = False
+            self._save_settings()
+            return True
+
+        if "theme" in self.ui_rects and self.ui_rects["theme"].collidepoint(pt):
+            self.settings["theme"] = "dark" if self.settings["theme"] == "light" else "light"
+            self._save_settings()
+            return True
+
+        if "tick_mode" in self.ui_rects and self.ui_rects["tick_mode"].collidepoint(pt):
+            order = ["standard", "seasonal_plain", "seasonal_arabic", "seasonal_time"]
+            nxt = order[(order.index(self.settings["tick_mode"]) + 1) % len(order)]
+            self.settings["tick_mode"] = nxt
+            self._save_settings()
+            return True
+
+        if "moon_mode" in self.ui_rects and self.ui_rects["moon_mode"].collidepoint(pt):
+            self.settings["moon_mode"] = "elongation" if self.settings["moon_mode"] == "clock_time" else "clock_time"
+            self._save_settings()
+            return True
+
+        if "star_mode" in self.ui_rects and self.ui_rects["star_mode"].collidepoint(pt):
+            order = ["off", "transit", "live"]
+            nxt = order[(order.index(self.settings["star_mode"]) + 1) % len(order)]
+            self.settings["star_mode"] = nxt
+            self._save_settings()
+            return True
+
+        return False
+
+    def handle_keydown(self, event):
+        if not self.settings_open:
+            return False
+
+        if event.key == pygame.K_ESCAPE:
+            self.settings_open = False
+            self.typing_coords = False
+            self._save_settings()
+            return True
+
+        if event.key == pygame.K_RETURN and self.typing_coords:
+            parts = [p.strip() for p in self.coord_buffer.split(",")]
+            if len(parts) == 2:
+                try:
+                    lat = float(parts[0])
+                    lon = float(parts[1])
+                    if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+                        # Infer closest timezone from built-in cities
+                        best = min(OFFLINE_CITIES, key=lambda c: (c["lat"] - lat) ** 2 + (c["lon"] - lon) ** 2)
+                        tz = best["tz"] if ((best["lat"] - lat) ** 2 + (best["lon"] - lon) ** 2) < 16.0 else "UTC"
+                        self.settings["custom_city"] = {
+                            "name": f"{lat:.4f}°, {lon:.4f}°",
+                            "lat": lat,
+                            "lon": lon,
+                            "tz": tz,
+                        }
+                        self._save_settings()
+                except ValueError:
+                    pass
+            self.typing_coords = False
+            self.coord_buffer = ""
+            return True
+
+        if event.key == pygame.K_BACKSPACE and self.typing_coords:
+            self.coord_buffer = self.coord_buffer[:-1]
+            return True
+
+        if event.unicode and (event.unicode.isdigit() or event.unicode in ".-, "):
+            if not self.typing_coords:
+                self.typing_coords = True
+                self.coord_buffer = ""
+            self.coord_buffer += event.unicode
+            return True
+
+        return False
 
 
 if __name__ == "__main__":
-    PrayerClockApp().run()
+    app = PrayerClockApp(1920, 1080)
+    runner = FramebufferRunner(1920, 1080)
+    runner.run(app)

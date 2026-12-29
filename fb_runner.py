@@ -1,172 +1,203 @@
-#!/usr/bin/env python3
-"""
-Direct /dev/fb0 Framebuffer + /dev/input/mice Runner for clock.py
-Zero Xorg, zero Wayland, zero browser — runs directly on Linux framebuffer.
-"""
 import os
-import struct
-import threading
+import sys
 import time
-
-os.environ["SDL_VIDEODRIVER"] = "dummy"
-os.environ["SDL_AUDIODRIVER"] = "dummy"
-
+import mmap
+import fcntl
+import struct
+import select
+import threading
 import pygame
-import clock as clock_app
 
-def read_fb_info():
-    with open("/sys/class/graphics/fb0/virtual_size", "r") as f:
-        w, h = map(int, f.read().strip().split(","))
-    with open("/sys/class/graphics/fb0/bits_per_pixel", "r") as f:
-        bpp = int(f.read().strip())
-    return w, h, bpp
 
-class DirectFramebufferApp(clock_app.PrayerClockApp):
-    def __init__(self):
-        self.fb_w, self.fb_h, self.fb_bpp = read_fb_info()
+class FramebufferRunner:
+    def __init__(self, width=1920, height=1080, fb_dev="/dev/fb0", mice_dev="/dev/input/mice"):
+        self.width = width
+        self.height = height
+        self.fb_dev = fb_dev
+        self.mice_dev = mice_dev
+        self.bpp = 4  # 32-bit BGRA
+        self.stride = self.width * self.bpp
+        self.fb_size = self.stride * self.height
+
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
         pygame.init()
+        pygame.font.init()
 
-        self.screen_w = self.fb_w
-        self.screen_h = self.fb_h
-        # Create 32-bit BGRA surface matching Linux /dev/fb0 byte order
-        self.screen = pygame.Surface((self.screen_w, self.screen_h), depth=32)
+        # _clean_surf holds the clock/UI frame WITHOUT the mouse cursor
+        self._clean_surf = pygame.Surface((self.width, self.height), depth=32)
+        # _composite_surf holds _clean_surf + the drawn cursor for dirty-rect blitting
+        self._composite_surf = pygame.Surface((self.width, self.height), depth=32)
 
-        self.cfg = clock_app.load_settings()
-        self.settings_open = False
-        self.last_mouse_activity = time.monotonic()
-        self.last_click_time = 0.0
-        self.last_click_pos = (0, 0)
-        self.status_msg = ""
-        self.buttons = []
+        self.fb_fd = open(self.fb_dev, "r+b", buffering=0)
+        self.fb_map = mmap.mmap(self.fb_fd.fileno(), self.fb_size, mmap.MAP_SHARED, mmap.PROT_WRITE | mmap.PROT_READ)
 
-        self.speed_idx = 0
-        self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
-        self.last_frame_mono = time.monotonic()
-
-        self.dial_size = min(self.screen_w, self.screen_h)
-        self.dial_surface = pygame.Surface((self.dial_size, self.dial_size))
-
-        reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        bld = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        self.font_title = pygame.font.Font(bld, 24)
-        self.font_sub = pygame.font.Font(reg, 17)
-        self.font_prayer = pygame.font.Font(bld, 15)
-        self.font_tick_time = pygame.font.Font(bld, 12)
-        self.font_ui = pygame.font.Font(bld, 17)
-        self.font_ui_sm = pygame.font.Font(reg, 14)
-
-        arabic_path = "/usr/share/fonts/truetype/arabeyes/ae_AlArabiya.ttf"
-        if os.path.exists(arabic_path):
-            self.font_arabic = pygame.font.Font(arabic_path, 16)
-        else:
-            self.font_arabic = pygame.font.Font(bld, 15)
-
-        self.cached_day_key = ""
-        self.cached_astro = None
-
-        # Mouse tracking state (/dev/input/mice)
-        self.mouse_x = self.screen_w // 2
-        self.mouse_y = self.screen_h // 2
-        self.mouse_visible = False
-        self.pending_clicks = []
+        # Mouse state
         self._lock = threading.Lock()
+        self.mouse_x = self.width // 2
+        self.mouse_y = self.height // 2
+        self._prev_cursor_rect = None
+        self._pending_clicks = []  # list of (x, y, is_double)
+        self._last_click_time = 0.0
+        self._last_click_pos = (0, 0)
+        self._prev_left_btn = False
+        self._running = True
 
-        self.fb_file = open("/dev/fb0", "wb")
-        t = threading.Thread(target=self._mouse_reader_loop, daemon=True)
-        t.start()
+        self._mouse_thread = threading.Thread(target=self._read_mice_loop, daemon=True)
+        self._mouse_thread.start()
 
-    def _mouse_reader_loop(self):
-        """Reads standard 3-byte PS/2 packets from /dev/input/mice (USB & Bluetooth mice)."""
-        while True:
-            try:
-                with open("/dev/input/mice", "rb") as mdev:
-                    prev_left = False
-                    while True:
-                        pkt = mdev.read(3)
-                        if len(pkt) < 3:
-                            break
-                        b0, dx, dy = struct.unpack("Bbb", pkt)
-                        left = bool(b0 & 0x01)
-                        with self._lock:
-                            self.mouse_x = max(0, min(self.screen_w - 1, self.mouse_x + dx))
-                            self.mouse_y = max(0, min(self.screen_h - 1, self.mouse_y - dy))
-                            self.last_mouse_activity = time.monotonic()
-                            self.mouse_visible = True
-                            if left and not prev_left:
-                                self.pending_clicks.append((self.mouse_x, self.mouse_y, time.monotonic()))
-                        prev_left = left
-            except Exception:
-                time.sleep(1.0)
-
-    def draw_cursor(self):
-        if not self.mouse_visible:
-            return
-        x, y = int(self.mouse_x), int(self.mouse_y)
-        pts = [(x, y), (x, y + 22), (x + 6, y + 17), (x + 11, y + 26), (x + 14, y + 24), (x + 9, y + 15), (x + 16, y + 15)]
-        pygame.draw.polygon(self.screen, (255, 255, 255), pts)
-        pygame.draw.polygon(self.screen, (15, 23, 42), pts, 2)
-
-    def push_to_fb0(self):
-        raw = pygame.image.tostring(self.screen, "BGRA")
-        self.fb_file.seek(0)
-        self.fb_file.write(raw)
-        self.fb_file.flush()
-
-    def run(self):
-        clock = pygame.time.Clock()
-        # Hide blinking text cursor on tty1
+    def _read_mice_loop(self):
         try:
-            with open("/sys/class/graphics/fbcon/cursor_blink", "w") as f:
-                f.write("0")
-        except Exception:
-            pass
+            fd = os.open(self.mice_dev, os.O_RDONLY | os.O_NONBLOCK)
+        except Exception as exc:
+            print(f"Warning: Could not open {self.mice_dev}: {exc}", file=sys.stderr)
+            return
 
-        while True:
-            now_mono = time.monotonic()
-            dt_real = now_mono - self.last_frame_mono
-            self.last_frame_mono = now_mono
+        while self._running:
+            rlist, _, _ = select.select([fd], [], [], 0.05)
+            if not rlist:
+                continue
 
-            speed_mult = getattr(clock_app, "SPEED_MODES", [("1x (Live)", 1.0)])[self.speed_idx][1]
-            if speed_mult == 1.0:
-                self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
-            elif speed_mult > 0.0:
-                self.sim_time_sec += dt_real * speed_mult
+            dx_total = 0
+            dy_total = 0
+            clicks = []
 
-            with self._lock:
-                clicks = list(self.pending_clicks)
-                self.pending_clicks.clear()
-                last_act = self.last_mouse_activity
+            # Coalesce all queued mouse packets in one pass so cursor motion never lags
+            while True:
+                try:
+                    data = os.read(fd, 3)
+                    if len(data) < 3:
+                        break
+                    buttons, dx, dy = struct.unpack("bbb", data)
+                    dx_total += dx
+                    dy_total -= dy  # /dev/input/mice Y axis is inverted
+                    left_btn = bool(buttons & 0x01)
 
-            for pos_x, pos_y, click_t in clicks:
-                pos = (pos_x, pos_y)
-                if self.settings_open:
-                    for rect, cb in self.buttons:
-                        if rect.collidepoint(pos):
-                            cb()
-                            self._last_dial_draw = 0.0
-                            break
+                    if left_btn and not self._prev_left_btn:
+                        now = time.monotonic()
+                        with self._lock:
+                            cx = max(0, min(self.width - 1, self.mouse_x + dx_total))
+                            cy = max(0, min(self.height - 1, self.mouse_y + dy_total))
+                        dist = abs(cx - self._last_click_pos[0]) + abs(cy - self._last_click_pos[1])
+                        is_double = (now - self._last_click_time) <= 0.42 and dist <= 35
+                        self._last_click_time = now
+                        self._last_click_pos = (cx, cy)
+                        clicks.append((cx, cy, is_double))
+
+                    self._prev_left_btn = left_btn
+                except BlockingIOError:
+                    break
+                except Exception:
+                    break
+
+            if dx_total != 0 or dy_total != 0 or clicks:
+                with self._lock:
+                    self.mouse_x = max(0, min(self.width - 1, self.mouse_x + dx_total))
+                    self.mouse_y = max(0, min(self.height - 1, self.mouse_y + dy_total))
+                    self._pending_clicks.extend(clicks)
+
+        os.close(fd)
+
+    def _draw_cursor(self, surf, x, y):
+        # Crisp white pointer arrow with dark outline (fits inside 24x28 box)
+        pts = [
+            (x, y),
+            (x, y + 22),
+            (x + 6, y + 17),
+            (x + 10, y + 25),
+            (x + 13, y + 24),
+            (x + 9, y + 16),
+            (x + 16, y + 16),
+        ]
+        pygame.draw.polygon(surf, (15, 23, 42), [(px + 1, py + 1) for px, py in pts])
+        pygame.draw.polygon(surf, (255, 255, 255), pts)
+        pygame.draw.polygon(surf, (15, 23, 42), pts, 2)
+
+    def _blit_rect_to_fb(self, rect):
+        rect = rect.clip(pygame.Rect(0, 0, self.width, self.height))
+        if rect.width <= 0 or rect.height <= 0:
+            return
+
+        sub = self._composite_surf.subsurface(rect)
+        raw = pygame.image.tostring(sub, "BGRA")
+        row_bytes = rect.width * self.bpp
+        x_offset = rect.x * self.bpp
+
+        for row in range(rect.height):
+            fb_offset = (rect.y + row) * self.stride + x_offset
+            src_offset = row * row_bytes
+            self.fb_map[fb_offset : fb_offset + row_bytes] = raw[src_offset : src_offset + row_bytes]
+
+    def push_full_frame(self):
+        with self._lock:
+            mx, my = self.mouse_x, self.mouse_y
+
+        self._composite_surf.blit(self._clean_surf, (0, 0))
+        self._draw_cursor(self._composite_surf, mx, my)
+        self._prev_cursor_rect = pygame.Rect(mx - 2, my - 2, 26, 32)
+
+        full_raw = pygame.image.tostring(self._composite_surf, "BGRA")
+        self.fb_map[0 : self.fb_size] = full_raw
+
+    def update_cursor_only(self):
+        with self._lock:
+            mx, my = self.mouse_x, self.mouse_y
+
+        new_rect = pygame.Rect(mx - 2, my - 2, 26, 32)
+        if self._prev_cursor_rect and new_rect == self._prev_cursor_rect:
+            return
+
+        # Restore clean background over previous cursor box
+        if self._prev_cursor_rect:
+            old_clip = self._prev_cursor_rect.clip(pygame.Rect(0, 0, self.width, self.height))
+            if old_clip.width > 0 and old_clip.height > 0:
+                self._composite_surf.blit(self._clean_surf, old_clip.topleft, old_clip)
+
+        # Draw cursor at new coordinates
+        self._draw_cursor(self._composite_surf, mx, my)
+
+        # Write ONLY the union dirty rectangle (~4 KB instead of 8.29 MB) to /dev/fb0
+        dirty = new_rect.union(self._prev_cursor_rect) if self._prev_cursor_rect else new_rect
+        self._blit_rect_to_fb(dirty)
+        self._prev_cursor_rect = new_rect
+
+    def run(self, app):
+        clock = pygame.time.Clock()
+        last_clock_draw = 0.0
+        force_redraw = True
+
+        try:
+            while self._running:
+                # 1. Drain keyboard events (if USB keyboard attached)
+                for event in pygame.event.get():
+                    if event.type == pygame.QUIT:
+                        self._running = False
+                    elif event.type == pygame.KEYDOWN:
+                        if app.handle_keydown(event):
+                            force_redraw = True
+
+                # 2. Drain mouse clicks & double-clicks
+                with self._lock:
+                    clicks = list(self._pending_clicks)
+                    self._pending_clicks.clear()
+
+                for cx, cy, is_double in clicks:
+                    if app.handle_click(cx, cy, is_double):
+                        force_redraw = True
+
+                # 3. Redraw full clock surface only every 15s or on setting change
+                now = time.monotonic()
+                if force_redraw or (now - last_clock_draw) >= 15.0:
+                    app.draw(self._clean_surf)
+                    self.push_full_frame()
+                    last_clock_draw = now
+                    force_redraw = False
                 else:
-                    dt_click = click_t - self.last_click_time
-                    dist_sq = (pos[0] - self.last_click_pos[0]) ** 2 + (pos[1] - self.last_click_pos[1]) ** 2
-                    if dt_click <= 0.55 and dist_sq <= 1600:
-                        self.settings_open = True
-                        self.last_click_time = 0.0
-                    else:
-                        self.last_click_time = click_t
-                        self.last_click_pos = pos
+                    # 50 FPS lightweight cursor-only update
+                    self.update_cursor_only()
 
-            if self.settings_open and (now_mono - last_act) >= 60.0:
-                self.close_settings()
-
-            if not self.settings_open and (now_mono - last_act) >= 4.0:
-                self.mouse_visible = False
-
-            self.draw_frame()
-            self.draw_cursor()
-            self.push_to_fb0()
-
-            target_fps = 12 if (self.settings_open or self.speed_idx != 0 or self.mouse_visible) else 1
-            clock.tick(target_fps)
-
-if __name__ == "__main__":
-    DirectFramebufferApp().run()
+                clock.tick(50)
+        finally:
+            self._running = False
+            self.fb_map.close()
+            self.fb_fd.close()
+            pygame.quit()
