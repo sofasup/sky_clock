@@ -1209,7 +1209,7 @@
         if (isMoonAbove) {
           const mx = cx + moonOrbitR * Math.cos(sunAngle);
           const my = cy + moonOrbitR * Math.sin(sunAngle);
-          drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
+          drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase, isSunVisible, sunAngle);
         }
       } else if (moonMode === "elongation") {
         const elongAngle = sunAngle + Astro.getMoonElongationAngle(now);
@@ -1217,7 +1217,7 @@
         const my = cy + moonOrbitR * Math.sin(elongAngle);
         ctx.save();
         ctx.globalAlpha = isMoonAbove ? 1.0 : 0.35;
-        drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
+        drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase, isSunVisible, sunAngle);
         ctx.restore();
       }
 
