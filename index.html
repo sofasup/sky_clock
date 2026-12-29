@@ -21,27 +21,40 @@
       padding: 14px;
     }
     .header-bar {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 14px;
       width: 100%;
       max-width: 820px;
       margin-bottom: 6px;
-      flex-wrap: wrap;
     }
     .header-info {
       text-align: center;
     }
-    .header-info h1 {
-      font-size: 18px;
-      font-weight: 700;
-      margin-bottom: 4px;
+    .header-time {
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #f8fafc;
+      line-height: 1.15;
     }
-    .header-info p {
-      font-size: 13.5px;
+    .header-dates {
+      font-size: 15.5px;
+      font-weight: 600;
+      color: #fbbf24;
+      margin-top: 3px;
+    }
+    .header-loc {
+      font-size: 14px;
       color: #cbd5e1;
-      line-height: 1.45;
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+    #openSettingsBtn {
+      position: absolute;
+      right: 0;
+      top: 4px;
     }
     .btn {
       padding: 8px 14px;
@@ -95,7 +108,7 @@
       gap: 8px;
     }
     .settings-row label {
-      min-width: 110px;
+      min-width: 115px;
       font-size: 13.5px;
       font-weight: 600;
       color: #93c5fd;
@@ -135,13 +148,23 @@
       aspect-ratio: 1 / 1;
       display: block;
     }
+    @media (max-width: 540px) {
+      #openSettingsBtn {
+        position: static;
+        margin-top: 8px;
+      }
+      .header-bar {
+        flex-direction: column;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="header-bar">
     <div class="header-info">
-      <h1 id="titleMain">Astronomical Prayer Clock — Richardson, TX</h1>
-      <p id="titleSub"></p>
+      <div id="headerTime" class="header-time">--:-- AM</div>
+      <div id="headerDates" class="header-dates">Loading date...</div>
+      <div id="headerLoc" class="header-loc">Richardson, TX</div>
     </div>
     <button id="openSettingsBtn" class="btn">Settings</button>
   </div>
@@ -175,7 +198,7 @@
     <div class="settings-row">
       <label for="moonModeSelect">Moon Display:</label>
       <select id="moonModeSelect">
-        <option value="clock_time" selected>Clock Time (Only Above Horizon)</option>
+        <option value="clock_time" selected>Clock Time (Above Horizon)</option>
         <option value="elongation">Celestial Angle (Sun-Moon Elongation)</option>
       </select>
     </div>
@@ -466,7 +489,6 @@
         const d = toDays(date);
         const s = sunCoords(d);
         const m = moonCoords(d);
-        // Angular offset of Moon relative to Sun in Right Ascension
         return m.ra - s.ra;
       }
 
@@ -525,7 +547,6 @@
 
     let currentLoc = OFFLINE_CITIES[0];
 
-    // Simulation clock state
     let simTimeMs = Date.now();
     let lastTickPerf = performance.now();
 
@@ -719,13 +740,31 @@
       }).format(date);
     }
 
-    function formatZonedDate(date, timeZone) {
+    function formatGregorianDate(date, timeZone) {
       return new Intl.DateTimeFormat("en-US", {
         timeZone,
         month: "long",
         day: "numeric",
         year: "numeric",
       }).format(date);
+    }
+
+    function formatHijriDate(date, timeZone) {
+      try {
+        return new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", {
+          timeZone,
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(date);
+      } catch (_) {
+        return new Intl.DateTimeFormat("en-u-ca-islamic", {
+          timeZone,
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(date);
+      }
     }
 
     function hoursToCanvasAngle(hoursDecimal) {
@@ -902,6 +941,23 @@
       ctx.restore();
     }
 
+    function drawPrayerLabel(ctx, cx, cy, R, angle, title, timeStr) {
+      const labelR = R + 52;
+      const lx = cx + labelR * Math.cos(angle);
+      const ly = cy + labelR * Math.sin(angle);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      ctx.font = "bold 18px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText(title, lx, ly - 11);
+
+      ctx.font = "600 16px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillText(timeStr, lx, ly + 11);
+    }
+
     function drawClock() {
       const canvas = document.getElementById("clockCanvas");
       const ctx = canvas.getContext("2d");
@@ -909,7 +965,7 @@
       const H = canvas.height;
       const cx = W / 2;
       const cy = H / 2;
-      const R = 335;
+      const R = 322;
 
       ctx.clearRect(0, 0, W, H);
 
@@ -955,15 +1011,7 @@
         ctx.fill();
         ctx.globalAlpha = 1.0;
 
-        const labelR = R + 44;
-        const lx = cx + labelR * Math.cos(aStart);
-        const ly = cy + labelR * Math.sin(aStart);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, lx, ly - 9);
-        ctx.fillText(formatZonedTime(startDate, tz), lx, ly + 9);
+        drawPrayerLabel(ctx, cx, cy, R, aStart, label, formatZonedTime(startDate, tz));
       }
 
       drawWedge(times.fajr, times.sunrise, "#87CEFA", "Fajr");
@@ -974,14 +1022,7 @@
 
       if (times.isha && !isNaN(times.isha)) {
         const ishaAngle = dateToCanvasAngle(times.isha, tz);
-        const lx = cx + (R + 44) * Math.cos(ishaAngle);
-        const ly = cy + (R + 44) * Math.sin(ishaAngle);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("Isha", lx, ly - 9);
-        ctx.fillText(formatZonedTime(times.isha, tz), lx, ly + 9);
+        drawPrayerLabel(ctx, cx, cy, R, ishaAngle, "Isha", formatZonedTime(times.isha, tz));
       }
 
       // Outer Rim & Perimeter Tick Marks
@@ -1051,9 +1092,9 @@
         const dayMins = Math.round(dayHourMs / 60000);
         const nightMins = Math.round(nightHourMs / 60000);
         const currentHourStr = (tickMode === "seasonal_arabic" && activeArabicHour)
-          ? ` | Current Hour: ${activeArabicHour.ar} (${activeArabicHour.en})`
+          ? ` · ${activeArabicHour.ar} (${activeArabicHour.en})`
           : "";
-        subtitleExtra = `<br/>Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
+        subtitleExtra = ` · Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
       } else {
         for (let h = 0; h < 24; h++) {
           const angle = hoursToCanvasAngle(h);
@@ -1092,21 +1133,25 @@
         ctx.stroke();
       }
 
-      // Moon Icon (no dashed arc; two selectable modes)
+      // Moon Icon (single icon; visible only while above horizon in Clock Time mode)
       const moonOrbitR = R * 0.46;
+      const moonR = R * 0.055;
+      const isMoonAbove = moonPos.altitude > 0;
+
       if (moonMode === "clock_time") {
-        // Option A: Aligned with current clock time, visible ONLY while above horizon
-        if (moonPos.altitude > 0) {
+        if (isMoonAbove) {
           const mx = cx + moonOrbitR * Math.cos(sunAngle);
           const my = cy + moonOrbitR * Math.sin(sunAngle);
-          drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
+          drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
         }
       } else if (moonMode === "elongation") {
-        // Option B: Offset from Sun hand by true Sun-Moon celestial elongation
         const elongAngle = sunAngle + Astro.getMoonElongationAngle(now);
         const mx = cx + moonOrbitR * Math.cos(elongAngle);
         const my = cy + moonOrbitR * Math.sin(elongAngle);
-        drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
+        ctx.save();
+        ctx.globalAlpha = isMoonAbove ? 1.0 : 0.32;
+        drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
+        ctx.restore();
       }
 
       // Small Earth at Center
@@ -1127,14 +1172,19 @@
       ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Update Header Info
+      // Update New 3-Line Header:
+      // 1. Large numerical time
+      // 2. Hijri calendar date | Gregorian calendar date
+      // 3. Location + astronomical status
       const speedSelect = document.getElementById("speedSelect");
       const speedTag = speedSelect.value !== "1" ? ` [${speedSelect.options[speedSelect.selectedIndex].text}]` : "";
-      const moonState = moonPos.altitude > 0 ? "Above Horizon" : "Below Horizon";
+      const moonState = isMoonAbove ? "Above Horizon" : "Below Horizon";
 
-      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}${speedTag}`;
-      document.getElementById("titleSub").innerHTML =
-        `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon: ${Math.round(moonIllum.fraction * 100)}% (${moonState})${subtitleExtra}`;
+      document.getElementById("headerTime").textContent = `${formatZonedTime(now, tz)}${speedTag}`;
+      document.getElementById("headerDates").textContent =
+        `${formatHijriDate(now, tz)} | ${formatGregorianDate(now, tz)}`;
+      document.getElementById("headerLoc").textContent =
+        `${name} · Moon: ${Math.round(moonIllum.fraction * 100)}% (${moonState})${subtitleExtra}`;
     }
 
     // Settings panel toggle
