@@ -5,20 +5,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Astronomical Prayer Clock</title>
   <style>
+    :root {
+      --bg-color: #f4f1ea;
+      --text-primary: #0f172a;
+      --text-accent: #b45309;
+      --text-secondary: #475569;
+      --panel-bg: #ffffff;
+      --panel-border: #cbd5e1;
+      --control-bg: #f8fafc;
+      --control-border: #cbd5e1;
+      --control-text: #0f172a;
+      --input-text: #b45309;
+      --btn-sec-bg: #e2e8f0;
+      --btn-sec-hover: #cbd5e1;
+      --btn-sec-text: #1e293b;
+      --status-text: #2563eb;
+    }
+    body.dark-theme {
+      --bg-color: #0b0f19;
+      --text-primary: #f8fafc;
+      --text-accent: #fbbf24;
+      --text-secondary: #cbd5e1;
+      --panel-bg: #111827;
+      --panel-border: #4b5563;
+      --control-bg: #1f2937;
+      --control-border: #374151;
+      --control-text: #f8fafc;
+      --input-text: #fbbf24;
+      --btn-sec-bg: #1f2937;
+      --btn-sec-hover: #374151;
+      --btn-sec-text: #e2e8f0;
+      --status-text: #93c5fd;
+    }
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
     }
     body {
-      background-color: #0b0f19;
-      color: #f8fafc;
+      background-color: var(--bg-color);
+      color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
       padding: 14px;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
     .header-bar {
       position: relative;
@@ -36,18 +69,18 @@
       font-size: 38px;
       font-weight: 800;
       letter-spacing: -0.5px;
-      color: #f8fafc;
+      color: var(--text-primary);
       line-height: 1.15;
     }
     .header-dates {
       font-size: 15.5px;
       font-weight: 600;
-      color: #fbbf24;
+      color: var(--text-accent);
       margin-top: 3px;
     }
     .header-loc {
-      font-size: 14px;
-      color: #cbd5e1;
+      font-size: 14.5px;
+      color: var(--text-secondary);
       margin-top: 3px;
       line-height: 1.4;
     }
@@ -59,20 +92,21 @@
     .btn {
       padding: 8px 14px;
       border-radius: 8px;
-      border: 1px solid #374151;
-      background-color: #1f2937;
-      color: #e2e8f0;
+      border: 1px solid var(--control-border);
+      background-color: var(--btn-sec-bg);
+      color: var(--btn-sec-text);
       font-weight: 600;
       font-size: 13.5px;
       cursor: pointer;
       white-space: nowrap;
     }
     .btn:hover {
-      background-color: #374151;
+      background-color: var(--btn-sec-hover);
     }
     .btn.primary {
       background-color: #2563eb;
       color: white;
+      border-color: #1d4ed8;
     }
     .btn.primary:hover {
       background-color: #1d4ed8;
@@ -91,12 +125,12 @@
       gap: 10px;
       width: 100%;
       max-width: 720px;
-      background-color: #111827;
-      border: 1px solid #4b5563;
+      background-color: var(--panel-bg);
+      border: 1px solid var(--panel-border);
       border-radius: 12px;
       padding: 14px 16px;
       margin-bottom: 10px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
     }
     .settings-panel.open {
       display: flex;
@@ -111,7 +145,7 @@
       min-width: 115px;
       font-size: 13.5px;
       font-weight: 600;
-      color: #93c5fd;
+      color: var(--text-secondary);
     }
     .settings-row input,
     .settings-row select {
@@ -119,14 +153,15 @@
       min-width: 180px;
       padding: 8px 11px;
       border-radius: 8px;
-      border: 1px solid #374151;
-      background-color: #1f2937;
-      color: #f8fafc;
+      border: 1px solid var(--control-border);
+      background-color: var(--control-bg);
+      color: var(--control-text);
       font-size: 13.5px;
       outline: none;
     }
     .settings-row input {
-      color: #fbbf24;
+      color: var(--input-text);
+      font-weight: 600;
     }
     .settings-footer {
       display: flex;
@@ -135,11 +170,11 @@
       gap: 10px;
       margin-top: 4px;
       padding-top: 8px;
-      border-top: 1px solid #1f2937;
+      border-top: 1px solid var(--control-border);
     }
     .status {
       font-size: 13px;
-      color: #93c5fd;
+      color: var(--status-text);
     }
     canvas {
       width: 100%;
@@ -183,6 +218,14 @@
       <button id="searchBtn" class="btn primary">Update</button>
       <button id="autoLocBtn" class="btn">Auto-Detect</button>
       <button id="gpsBtn" class="btn">GPS</button>
+    </div>
+
+    <div class="settings-row">
+      <label for="themeSelect">Theme:</label>
+      <select id="themeSelect">
+        <option value="light" selected>Light (Warm Alabaster)</option>
+        <option value="dark">Dark (Midnight Sky)</option>
+      </select>
     </div>
 
     <div class="settings-row">
@@ -566,7 +609,7 @@
 
     function setStatus(msg, isError = false) {
       const statusEl = document.getElementById("status");
-      statusEl.style.color = isError ? "#f87171" : "#93c5fd";
+      statusEl.style.color = isError ? "#ef4444" : "";
       statusEl.textContent = msg;
     }
 
@@ -941,22 +984,21 @@
       ctx.restore();
     }
 
-    function drawPrayerLabel(ctx, cx, cy, R, angle, title, timeStr) {
-      // Pull labels slightly closer at top/bottom (e.g. Dhuhr) so the two-line stack sits evenly around the rim
+    function drawPrayerLabel(ctx, cx, cy, R, angle, title, timeStr, isDark) {
       const verticalFactor = Math.abs(Math.sin(angle));
       const labelR = R + 56 - verticalFactor * 16;
       const lx = cx + labelR * Math.cos(angle);
       const ly = cy + labelR * Math.sin(angle);
 
-      ctx.fillStyle = "#ffffff";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
+      ctx.fillStyle = isDark ? "#ffffff" : "#0f172a";
       ctx.font = "bold 24px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.fillText(title, lx, ly - 14);
 
       ctx.font = "600 20px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillStyle = "#e2e8f0";
+      ctx.fillStyle = isDark ? "#e2e8f0" : "#475569";
       ctx.fillText(timeStr, lx, ly + 14);
     }
 
@@ -973,6 +1015,7 @@
 
       const now = getEffectiveNow();
       const { lat, lon, tz, name } = currentLoc;
+      const isDark = document.getElementById("themeSelect").value === "dark";
       const tickMode = document.getElementById("tickModeSelect").value;
       const moonMode = document.getElementById("moonModeSelect").value;
       const starMode = document.getElementById("starModeSelect").value;
@@ -992,6 +1035,7 @@
       const moonPos = Astro.getMoonPosition(now, lat, lon);
       const moonIllum = Astro.getMoonIllumination(now);
 
+      // Night base circle stays dark so stars and Moon remain crisp in both Light and Dark themes
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.fillStyle = "#111827";
@@ -1009,11 +1053,11 @@
         ctx.arc(cx, cy, R, aStart, aEnd, false);
         ctx.closePath();
         ctx.fillStyle = color;
-        ctx.globalAlpha = 0.88;
+        ctx.globalAlpha = 0.9;
         ctx.fill();
         ctx.globalAlpha = 1.0;
 
-        drawPrayerLabel(ctx, cx, cy, R, aStart, label, formatZonedTime(startDate, tz));
+        drawPrayerLabel(ctx, cx, cy, R, aStart, label, formatZonedTime(startDate, tz), isDark);
       }
 
       drawWedge(times.fajr, times.sunrise, "#87CEFA", "Fajr");
@@ -1024,17 +1068,17 @@
 
       if (times.isha && !isNaN(times.isha)) {
         const ishaAngle = dateToCanvasAngle(times.isha, tz);
-        drawPrayerLabel(ctx, cx, cy, R, ishaAngle, "Isha", formatZonedTime(times.isha, tz));
+        drawPrayerLabel(ctx, cx, cy, R, ishaAngle, "Isha", formatZonedTime(times.isha, tz), isDark);
       }
 
       // Outer Rim & Perimeter Tick Marks
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = "#e5e7eb";
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isDark ? "#e5e7eb" : "#64748b";
+      ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      let subtitleExtra = "";
+      let activeArabicHour = null;
 
       if (isSeasonalMode && times.sunrise && times.sunset && nextTimes.sunrise) {
         const dayStartMs = times.sunrise.getTime();
@@ -1078,7 +1122,6 @@
         }
 
         const nowMs = now.getTime();
-        let activeArabicHour = null;
         if (nowMs >= dayStartMs && nowMs < dayEndMs) {
           const idx = Math.min(11, Math.floor((nowMs - dayStartMs) / dayHourMs));
           activeArabicHour = DAY_HOURS_ARABIC[idx];
@@ -1090,13 +1133,6 @@
           const idx = Math.max(0, Math.min(11, Math.floor((nowMs - prevTimes.sunset.getTime()) / prevNightHourMs)));
           activeArabicHour = NIGHT_HOURS_ARABIC[idx];
         }
-
-        const dayMins = Math.round(dayHourMs / 60000);
-        const nightMins = Math.round(nightHourMs / 60000);
-        const currentHourStr = (tickMode === "seasonal_arabic" && activeArabicHour)
-          ? ` · ${activeArabicHour.ar} (${activeArabicHour.en})`
-          : "";
-        subtitleExtra = ` · Day 1/12th: ${dayMins}m · Night 1/12th: ${nightMins}m${currentHourStr}`;
       } else {
         for (let h = 0; h < 24; h++) {
           const angle = hoursToCanvasAngle(h);
@@ -1174,19 +1210,26 @@
       ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Update New 3-Line Header:
-      // 1. Large numerical time
-      // 2. Hijri calendar date | Gregorian calendar date
-      // 3. Location + astronomical status
+      // Update Clean 3-Line Header
       const speedSelect = document.getElementById("speedSelect");
       const speedTag = speedSelect.value !== "1" ? ` [${speedSelect.options[speedSelect.selectedIndex].text}]` : "";
-      const moonState = isMoonAbove ? "Above Horizon" : "Below Horizon";
+      const arabicExtra = (tickMode === "seasonal_arabic" && activeArabicHour)
+        ? ` · ${activeArabicHour.ar} (${activeArabicHour.en})`
+        : "";
 
       document.getElementById("headerTime").textContent = `${formatZonedTime(now, tz)}${speedTag}`;
       document.getElementById("headerDates").textContent =
         `${formatHijriDate(now, tz)} | ${formatGregorianDate(now, tz)}`;
-      document.getElementById("headerLoc").textContent = name;
+      document.getElementById("headerLoc").textContent = `${name}${arabicExtra}`;
     }
+
+    // Theme toggle
+    function applyTheme() {
+      const isDark = document.getElementById("themeSelect").value === "dark";
+      document.body.classList.toggle("dark-theme", isDark);
+      drawClock();
+    }
+    document.getElementById("themeSelect").addEventListener("change", applyTheme);
 
     // Settings panel toggle
     const settingsPanel = document.getElementById("settingsPanel");
