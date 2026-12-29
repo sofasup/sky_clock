@@ -6,20 +6,20 @@
   <title>Astronomical Prayer Clock</title>
   <style>
     :root {
-      --bg-color: #f4f1ea;
+      --bg-color: #d6d1c4;
       --text-primary: #0f172a;
-      --text-accent: #b45309;
-      --text-secondary: #475569;
-      --panel-bg: #ffffff;
-      --panel-border: #cbd5e1;
+      --text-accent: #92400e;
+      --text-secondary: #334155;
+      --panel-bg: #ebe7de;
+      --panel-border: #94a3b8;
       --control-bg: #f8fafc;
-      --control-border: #cbd5e1;
+      --control-border: #94a3b8;
       --control-text: #0f172a;
-      --input-text: #b45309;
-      --btn-sec-bg: #e2e8f0;
+      --input-text: #92400e;
+      --btn-sec-bg: #e2ddd2;
       --btn-sec-hover: #cbd5e1;
-      --btn-sec-text: #1e293b;
-      --status-text: #2563eb;
+      --btn-sec-text: #0f172a;
+      --status-text: #1d4ed8;
     }
     body.dark-theme {
       --bg-color: #0b0f19;
@@ -130,7 +130,7 @@
       border-radius: 12px;
       padding: 14px 16px;
       margin-bottom: 10px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22);
     }
     .settings-panel.open {
       display: flex;
@@ -223,7 +223,7 @@
     <div class="settings-row">
       <label for="themeSelect">Theme:</label>
       <select id="themeSelect">
-        <option value="light" selected>Light (Warm Alabaster)</option>
+        <option value="light" selected>Light (Muted Stone)</option>
         <option value="dark">Dark (Midnight Sky)</option>
       </select>
     </div>
@@ -231,8 +231,8 @@
     <div class="settings-row">
       <label for="tickModeSelect">Perimeter Ticks:</label>
       <select id="tickModeSelect">
-        <option value="standard">Standard 24h</option>
-        <option value="seasonal_plain" selected>1/12 Day &amp; Night</option>
+        <option value="standard" selected>Standard 24h</option>
+        <option value="seasonal_plain">1/12 Day &amp; Night</option>
         <option value="seasonal_arabic">1/12 Day &amp; Night (Arabic)</option>
         <option value="seasonal_time">1/12 Day &amp; Night (AM/PM)</option>
       </select>
@@ -250,8 +250,8 @@
       <label for="starModeSelect">Night Sky Stars:</label>
       <select id="starModeSelect">
         <option value="off">Off</option>
-        <option value="transit">Meridian Transit Strip (Opt 1)</option>
-        <option value="live" selected>Live Night Sky (Opt 3)</option>
+        <option value="transit" selected>Meridian Transit Strip (Opt 1)</option>
+        <option value="live">Live Night Sky (Opt 3)</option>
       </select>
     </div>
 
@@ -951,16 +951,23 @@
       ctx.restore();
     }
 
+    // High-contrast Moon renderer so it stands out sharply even against bright daylight wedges
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
       ctx.save();
+
+      // Subtle dark contrast aura so pale lit crescent/gibbous stays distinct against #FFFACD Sunrise wedge
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.fill();
+
+      // Deep navy/slate shadow base
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#1a1a2e";
+      ctx.fillStyle = "#0f172a";
       ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.stroke();
 
+      // Lit lunar hemisphere in warm bright ivory-gold
       const isWaxing = phase <= 0.5;
       const steps = 80;
       ctx.beginPath();
@@ -979,8 +986,16 @@
         ctx.lineTo(px, py);
       }
       ctx.closePath();
-      ctx.fillStyle = "#f5f3ce";
+      ctx.fillStyle = "#fef08a";
       ctx.fill();
+
+      // Crisp dark slate outer rim
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "#1e293b";
+      ctx.stroke();
+
       ctx.restore();
     }
 
@@ -998,7 +1013,7 @@
       ctx.fillText(title, lx, ly - 14);
 
       ctx.font = "600 20px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillStyle = isDark ? "#e2e8f0" : "#475569";
+      ctx.fillStyle = isDark ? "#e2e8f0" : "#334155";
       ctx.fillText(timeStr, lx, ly + 14);
     }
 
@@ -1035,7 +1050,6 @@
       const moonPos = Astro.getMoonPosition(now, lat, lon);
       const moonIllum = Astro.getMoonIllumination(now);
 
-      // Night base circle stays dark so stars and Moon remain crisp in both Light and Dark themes
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.fillStyle = "#111827";
@@ -1074,8 +1088,8 @@
       // Outer Rim & Perimeter Tick Marks
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
-      ctx.strokeStyle = isDark ? "#e5e7eb" : "#64748b";
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = isDark ? "#e5e7eb" : "#475569";
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       let activeArabicHour = null;
@@ -1171,9 +1185,9 @@
         ctx.stroke();
       }
 
-      // Moon Icon (single icon; visible only while above horizon in Clock Time mode)
+      // Moon Icon (high-contrast rendering; visible only while above horizon in Clock Time mode)
       const moonOrbitR = R * 0.46;
-      const moonR = R * 0.055;
+      const moonR = R * 0.058;
       const isMoonAbove = moonPos.altitude > 0;
 
       if (moonMode === "clock_time") {
@@ -1187,7 +1201,7 @@
         const mx = cx + moonOrbitR * Math.cos(elongAngle);
         const my = cy + moonOrbitR * Math.sin(elongAngle);
         ctx.save();
-        ctx.globalAlpha = isMoonAbove ? 1.0 : 0.32;
+        ctx.globalAlpha = isMoonAbove ? 1.0 : 0.35;
         drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
         ctx.restore();
       }
