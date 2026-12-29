@@ -25,12 +25,12 @@
       flex-wrap: wrap;
       gap: 8px;
       width: 100%;
-      max-width: 720px;
+      max-width: 780px;
       margin-bottom: 8px;
     }
     .top-bar input {
-      flex: 2;
-      min-width: 180px;
+      flex: 2.2;
+      min-width: 200px;
       padding: 10px 14px;
       border-radius: 8px;
       border: 1px solid #374151;
@@ -43,8 +43,8 @@
       border-color: #fbbf24;
     }
     .top-bar select {
-      flex: 1.7;
-      min-width: 210px;
+      flex: 1.5;
+      min-width: 200px;
       padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid #374151;
@@ -58,7 +58,7 @@
       border-color: #fbbf24;
     }
     .top-bar button {
-      padding: 10px 16px;
+      padding: 10px 14px;
       border-radius: 8px;
       border: 1px solid #374151;
       background-color: #2563eb;
@@ -66,9 +66,17 @@
       font-weight: 600;
       font-size: 14px;
       cursor: pointer;
+      white-space: nowrap;
     }
     .top-bar button:hover {
       background-color: #1d4ed8;
+    }
+    .top-bar button.secondary {
+      background-color: #1f2937;
+      color: #93c5fd;
+    }
+    .top-bar button.secondary:hover {
+      background-color: #374151;
     }
     .status {
       font-size: 13px;
@@ -102,14 +110,20 @@
 </head>
 <body>
   <div class="top-bar">
-    <input id="cityInput" type="text" value="Richardson, TX" placeholder="Enter city (e.g., Mecca, London, Tokyo)..." />
+    <input
+      id="cityInput"
+      type="text"
+      value=""
+      placeholder="City, ZIP code, or lat, lon (e.g. Fullerton, 92831, 33.87, -117.92)"
+    />
+    <button id="searchBtn">Update</button>
+    <button id="autoLocBtn" class="secondary" title="Detect location from IP address">Auto-Detect</button>
     <select id="tickModeSelect" title="Perimeter Tick Mode">
       <option value="standard">Ticks: Standard 24h</option>
       <option value="seasonal_plain" selected>Ticks: 1/12 Day & Night</option>
       <option value="seasonal_arabic">Ticks: 1/12 Day & Night (Arabic)</option>
       <option value="seasonal_time">Ticks: 1/12 Day & Night (AM/PM)</option>
     </select>
-    <button id="searchBtn">Update</button>
   </div>
   <div id="status" class="status"></div>
   <div class="header-info">
@@ -202,7 +216,7 @@
       const julianCycle = (d, lw) => Math.round(d - J0 - lw / (2 * PI));
       const approxTransit = (Ht, lw, n) => J0 + (Ht + lw) / (2 * PI) + n;
       const solarTransitJ = (ds, M, L) => J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
-      const hourAngle = (h, phi, d) => Math.acos((Math.sin(h) - Math.sin(phi) * Math.sin(d)) / (Math.cos(phi) * Math.cos(d)));
+      const hourAngle = (h, phi, d) => Math.acos(Math.max(-1, Math.min(1, (Math.sin(h) - Math.sin(phi) * Math.sin(d)) / (Math.cos(phi) * Math.cos(d)))));
 
       function getSetJ(h, lw, phi, dec, n, M, L) {
         const w = hourAngle(h, phi, dec);
@@ -326,7 +340,7 @@
     })();
 
     // =========================================================================
-    // Clock Rendering & Location Lookup
+    // 3-Tier Location Resolution (1. IP Geo -> 2. City/ZIP -> 3. Lat/Lon)
     // =========================================================================
     const PRESETS = {
       "richardson, tx": { name: "Richardson, TX", lat: 32.9483, lon: -96.7299, tz: "America/Chicago" },
@@ -342,51 +356,131 @@
 
     let currentLoc = PRESETS["richardson, tx"];
 
-    async function lookupCity(query) {
-      const clean = query.trim();
+    function setStatus(msg, isError = false) {
+      const statusEl = document.getElementById("status");
+      statusEl.style.color = isError ? "#f87171" : "#93c5fd";
+      statusEl.textContent = msg;
+    }
+
+    // Tier 1: IP-based automatic location detection
+    async function detectLocationByIP(silent = false) {
+      if (!silent) setStatus("Detecting your location from IP address...");
+      try {
+        const res = await fetch("https://ipwho.is");
+        const data = await res.json();
+        if (!data || !data.success) {
+          throw new Error("Could not detect location automatically.");
+        }
+        const name = data.region_code
+          ? `${data.city}, ${data.region_code}`
+          : `${data.city}, ${data.country}`;
+        const tz = (data.timezone && data.timezone.id) || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+        currentLoc = { name, lat: data.latitude, lon: data.longitude, tz };
+        document.getElementById("cityInput").value = name;
+        setStatus("");
+        drawClock();
+      } catch (err) {
+        if (!silent) {
+          setStatus("IP detection unavailable. Enter a city name, ZIP code, or lat, lon coordinates.", true);
+        }
+      }
+    }
+
+    // Estimate fallback IANA Etc/GMT timezone from longitude if needed
+    function fallbackTimezoneFromLon(lon) {
+      const offsetHours = Math.round(lon / 15);
+      if (offsetHours === 0) return "UTC";
+      return `Etc/GMT${offsetHours > 0 ? "-" + offsetHours : "+" + Math.abs(offsetHours)}`;
+    }
+
+    // Tier 2 & 3: City Name, ZIP Code, or Direct "lat, lon" Coordinates
+    async function lookupLocation(rawInput) {
+      const clean = rawInput.trim();
       if (!clean) return;
-      const key = clean.toLowerCase();
-      if (PRESETS[key]) {
-        currentLoc = PRESETS[key];
-        document.getElementById("status").textContent = "";
+
+      // Tier 3 Check: Direct "lat, lon" coordinates (e.g. "33.8704, -117.9242")
+      const coordMatch = clean.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (coordMatch) {
+        const lat = parseFloat(coordMatch[1]);
+        const lon = parseFloat(coordMatch[2]);
+        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+          setStatus("Invalid coordinates: latitude must be -90..90 and longitude -180..180.", true);
+          return;
+        }
+        setStatus("Resolving timezone for coordinates...");
+        let tz = fallbackTimezoneFromLon(lon);
+        try {
+          // Open-Meteo Forecast endpoint returns exact IANA timezone for any lat/lon
+          const tzRes = await fetch(
+            `https://open-meteo.com{lat}&longitude=${lon}&timezone=auto&forecast_days=1`
+          );
+          if (tzRes.ok) {
+            const tzData = await tzRes.json();
+            if (tzData.timezone) tz = tzData.timezone;
+          }
+        } catch (_) {}
+
+        currentLoc = { name: `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`, lat, lon, tz };
+        setStatus("");
         drawClock();
         return;
       }
 
-      const statusEl = document.getElementById("status");
-      statusEl.style.color = "#93c5fd";
-      statusEl.textContent = "Looking up location...";
+      const key = clean.toLowerCase();
+      if (PRESETS[key]) {
+        currentLoc = PRESETS[key];
+        setStatus("");
+        drawClock();
+        return;
+      }
 
+      // Tier 2: City Name or Postal/ZIP Code via Open-Meteo Geocoding API
+      setStatus("Searching city / ZIP code...");
       try {
-        // Open-Meteo Geocoding API supports browser CORS natively and includes IANA timezone
-        const res = await fetch(
-          `https://open-meteo.com{encodeURIComponent(clean)}&count=1&language=en&format=json`
-        );
+        // Strip ", State" suffix if user typed "Fullerton, CA" so Open-Meteo matches "Fullerton" cleanly
+        const searchTerm = clean.includes(",") ? clean.split(",")[0].trim() : clean;
+        const url = `https://open-meteo.com{encodeURIComponent(searchTerm)}&count=5&language=en&format=json`;
+        const res = await fetch(url);
         if (!res.ok) {
-          throw new Error(`Geocoding service returned HTTP ${res.status}`);
+          throw new Error(`Geocoding error (HTTP ${res.status})`);
         }
         const data = await res.json();
+
         if (!data.results || data.results.length === 0) {
-          throw new Error(`Location not found: "${clean}"`);
+          throw new Error(`"${clean}" not found. Try a 5-digit ZIP code (e.g. 92831) or exact coordinates (e.g. 33.87, -117.92).`);
         }
 
-        const place = data.results[0];
+        // If user provided a state/country qualifier after a comma, prefer matching result
+        let place = data.results[0];
+        if (clean.includes(",")) {
+          const qualifier = clean.split(",")[1].trim().toLowerCase();
+          const matched = data.results.find(
+            (r) =>
+              (r.admin1 && r.admin1.toLowerCase().includes(qualifier)) ||
+              (r.country_code && r.country_code.toLowerCase() === qualifier) ||
+              (r.country && r.country.toLowerCase().includes(qualifier))
+          );
+          if (matched) place = matched;
+        }
+
         const lat = place.latitude;
         const lon = place.longitude;
-        const tz = place.timezone || "UTC";
+        const tz = place.timezone || fallbackTimezoneFromLon(lon);
         const name = place.admin1 ? `${place.name}, ${place.admin1}` : place.name;
 
         currentLoc = { name, lat, lon, tz };
         PRESETS[key] = currentLoc;
-        statusEl.textContent = "";
+        setStatus("");
         drawClock();
       } catch (err) {
-        statusEl.style.color = "#f87171";
-        statusEl.textContent = err.message;
+        setStatus(err.message, true);
       }
     }
 
-
+    // =========================================================================
+    // Clock Rendering & Prayer Calculations
+    // =========================================================================
     function getZonedParts(date, timeZone) {
       const fmt = new Intl.DateTimeFormat("en-US", {
         timeZone,
@@ -472,7 +566,6 @@
       ctx.stroke();
     }
 
-    // Draws a radial label inside the dial (either Arabic sector name or AM/PM tick timestamp)
     function drawRadialDialLabel(ctx, cx, cy, R, angle, text, isDaylight, fontSpec) {
       const labelRadius = R * 0.855;
       const lx = cx + labelRadius * Math.cos(angle);
@@ -481,7 +574,6 @@
       ctx.save();
       ctx.translate(lx, ly);
 
-      // Keep text upright and readable from left-to-right on both sides of the dial
       let rot = angle;
       if (Math.cos(angle) < 0) {
         rot += Math.PI;
@@ -492,17 +584,13 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      // Soft shadow halo instead of sharp miter strokeText (eliminates spiky "arrows")
-      ctx.shadowColor = isDaylight ? "rgba(255, 255, 255, 0.95)" : "rgba(11, 15, 25, 0.95)";
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = isDaylight ? "rgba(255, 255, 255, 0.85)" : "rgba(11, 15, 25, 0.9)";
+      ctx.fillText(text, 1, 1);
 
       ctx.fillStyle = isDaylight ? "#0f172a" : "#f8fafc";
       ctx.fillText(text, 0, 0);
       ctx.restore();
     }
-
 
     function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
       ctx.save();
@@ -658,7 +746,6 @@
         const arabicFont = "bold 13px 'Geeza Pro', 'Amiri', 'Traditional Arabic', 'Segoe UI', Tahoma, sans-serif";
         const timeFont = "bold 10.5px -apple-system, BlinkMacSystemFont, sans-serif";
 
-        // Draw 12 Daytime Divisions
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayStartMs + i * dayHourMs);
           const tickAngle = dateToCanvasAngle(tickTime, tz);
@@ -674,7 +761,6 @@
           }
         }
 
-        // Draw 12 Nighttime Divisions
         for (let i = 0; i < 12; i++) {
           const tickTime = new Date(dayEndMs + i * nightHourMs);
           const tickAngle = dateToCanvasAngle(tickTime, tz);
@@ -690,7 +776,6 @@
           }
         }
 
-        // Determine active seasonal hour for subtitle
         const nowMs = now.getTime();
         let activeArabicHour = null;
         if (nowMs >= dayStartMs && nowMs < dayEndMs) {
@@ -774,14 +859,19 @@
     }
 
     document.getElementById("searchBtn").addEventListener("click", () => {
-      lookupCity(document.getElementById("cityInput").value);
+      lookupLocation(document.getElementById("cityInput").value);
     });
     document.getElementById("cityInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") lookupCity(e.target.value);
+      if (e.key === "Enter") lookupLocation(e.target.value);
+    });
+    document.getElementById("autoLocBtn").addEventListener("click", () => {
+      detectLocationByIP(false);
     });
     document.getElementById("tickModeSelect").addEventListener("change", drawClock);
 
+    // Draw immediately, then auto-detect IP location silently on load
     drawClock();
+    detectLocationByIP(true);
     setInterval(drawClock, 15000);
   </script>
 </body>
