@@ -175,7 +175,7 @@
     <div class="settings-row">
       <label for="moonModeSelect">Moon Display:</label>
       <select id="moonModeSelect">
-        <option value="clock_time" selected>Clock Time (Set &amp; Rise Horizon Markers)</option>
+        <option value="clock_time" selected>Clock Time (Only Above Horizon)</option>
         <option value="elongation">Celestial Angle (Sun-Moon Elongation)</option>
       </select>
     </div>
@@ -466,6 +466,7 @@
         const d = toDays(date);
         const s = sunCoords(d);
         const m = moonCoords(d);
+        // Angular offset of Moon relative to Sun in Right Ascension
         return m.ra - s.ra;
       }
 
@@ -483,76 +484,6 @@
         return {
           fraction: (1 + Math.cos(inc)) / 2,
           phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI,
-        };
-      }
-
-      function hoursLater(date, h) {
-        return new Date(date.valueOf() + (h * dayMs) / 24);
-      }
-
-      function getMoonTimes(date, lat, lon) {
-        const t = new Date(date);
-        t.setUTCHours(0, 0, 0, 0);
-        const hc = 0.133 * rad;
-        let h0 = getMoonPosition(t, lat, lon).altitude - hc;
-        let rise = null;
-        let set = null;
-
-        for (let i = 1; i <= 24; i += 2) {
-          const h1 = getMoonPosition(hoursLater(t, i), lat, lon).altitude - hc;
-          const h2 = getMoonPosition(hoursLater(t, i + 1), lat, lon).altitude - hc;
-          const a = (h0 + h2) / 2 - h1;
-          const b = (h2 - h0) / 2;
-          const xe = -b / (2 * a);
-          const ye = (a * xe + b) * xe + h1;
-          const d = b * b - 4 * a * h1;
-          let roots = 0;
-          let x1 = 0;
-          let x2 = 0;
-
-          if (d >= 0) {
-            const dx = Math.sqrt(d) / (Math.abs(a) * 2);
-            x1 = xe - dx;
-            x2 = xe + dx;
-            if (Math.abs(x1) <= 1) roots++;
-            if (Math.abs(x2) <= 1) roots++;
-            if (x1 < -1) x1 = x2;
-          }
-
-          if (roots === 1) {
-            if (h0 < 0) rise = i + x1;
-            else set = i + x1;
-          } else if (roots === 2) {
-            rise = i + (ye < 0 ? x2 : x1);
-            set = i + (ye < 0 ? x1 : x2);
-          }
-
-          if (rise && set) break;
-          h0 = h2;
-        }
-
-        return {
-          rise: rise ? hoursLater(t, rise) : null,
-          set: set ? hoursLater(t, set) : null,
-        };
-      }
-
-      // Finds the most recent Moonset before `now` and the next upcoming Moonrise after `now`
-      function getSurroundingMoonEvents(now, lat, lon) {
-        const day0 = new Date(now);
-        const dayPrev = new Date(now.getTime() - dayMs);
-        const dayNext = new Date(now.getTime() + dayMs);
-
-        const tPrev = getMoonTimes(dayPrev, lat, lon);
-        const tCurr = getMoonTimes(day0, lat, lon);
-        const tNext = getMoonTimes(dayNext, lat, lon);
-
-        const allSets = [tPrev.set, tCurr.set, tNext.set].filter((d) => d && d <= now);
-        const allRises = [tPrev.rise, tCurr.rise, tNext.rise].filter((d) => d && d >= now);
-
-        return {
-          lastSet: allSets.length ? allSets[allSets.length - 1] : tCurr.set,
-          nextRise: allRises.length ? allRises[0] : tCurr.rise,
         };
       }
 
@@ -587,7 +518,6 @@
         getMoonPosition,
         getMoonElongationAngle,
         getMoonIllumination,
-        getSurroundingMoonEvents,
         getStarHorizontal,
         getStarTransitDate,
       };
@@ -595,6 +525,7 @@
 
     let currentLoc = OFFLINE_CITIES[0];
 
+    // Simulation clock state
     let simTimeMs = Date.now();
     let lastTickPerf = performance.now();
 
@@ -971,37 +902,6 @@
       ctx.restore();
     }
 
-    // Draws a low-opacity half-disc Moon rising over a crisp horizon line at Moonrise
-    function drawMoonRisingOverHorizon(ctx, x, y, radius, fraction, phase, timeText) {
-      ctx.save();
-      ctx.globalAlpha = 0.38;
-
-      // Clip strictly to the upper hemisphere above the horizon line (y)
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x - radius * 1.4, y - radius * 1.4, radius * 2.8, radius * 1.4);
-      ctx.clip();
-      drawMoonPhase(ctx, x, y + radius * 0.22, radius, fraction, phase);
-      ctx.restore();
-
-      // Horizontal horizon bar across the base of the rising Moon
-      ctx.beginPath();
-      ctx.moveTo(x - radius * 1.45, y);
-      ctx.lineTo(x + radius * 1.45, y);
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-
-      // Compact Moonrise time label right below the horizon bar
-      ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillStyle = "#f8fafc";
-      ctx.fillText(timeText, x, y + 4);
-
-      ctx.restore();
-    }
-
     function drawClock() {
       const canvas = document.getElementById("clockCanvas");
       const ctx = canvas.getContext("2d");
@@ -1192,55 +1092,21 @@
         ctx.stroke();
       }
 
-      // Moon Icon (no dashed arc)
+      // Moon Icon (no dashed arc; two selectable modes)
       const moonOrbitR = R * 0.46;
-      const moonR = R * 0.055;
-      const isMoonAbove = moonPos.altitude > 0;
-
       if (moonMode === "clock_time") {
-        if (isMoonAbove) {
-          // Moves live at current clock time while visible in sky
+        // Option A: Aligned with current clock time, visible ONLY while above horizon
+        if (moonPos.altitude > 0) {
           const mx = cx + moonOrbitR * Math.cos(sunAngle);
           const my = cy + moonOrbitR * Math.sin(sunAngle);
-          drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
-        } else {
-          // Below horizon: park low-opacity Moon at last Moonset time + show rising-over-horizon Moon at next Moonrise
-          const { lastSet, nextRise } = Astro.getSurroundingMoonEvents(now, lat, lon);
-
-          if (lastSet) {
-            const setAngle = dateToCanvasAngle(lastSet, tz);
-            const sx = cx + moonOrbitR * Math.cos(setAngle);
-            const sy = cy + moonOrbitR * Math.sin(setAngle);
-            ctx.save();
-            ctx.globalAlpha = 0.32;
-            drawMoonPhase(ctx, sx, sy, moonR, moonIllum.fraction, moonIllum.phase);
-            ctx.font = "bold 10px -apple-system, BlinkMacSystemFont, sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "top";
-            ctx.fillStyle = "#f8fafc";
-            ctx.fillText(formatZonedTime(lastSet, tz), sx, sy + moonR + 3);
-            ctx.restore();
-          }
-
-          if (nextRise) {
-            const riseAngle = dateToCanvasAngle(nextRise, tz);
-            const rx = cx + moonOrbitR * Math.cos(riseAngle);
-            const ry = cy + moonOrbitR * Math.sin(riseAngle);
-            drawMoonRisingOverHorizon(
-              ctx, rx, ry, moonR,
-              moonIllum.fraction, moonIllum.phase,
-              formatZonedTime(nextRise, tz)
-            );
-          }
+          drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
         }
       } else if (moonMode === "elongation") {
+        // Option B: Offset from Sun hand by true Sun-Moon celestial elongation
         const elongAngle = sunAngle + Astro.getMoonElongationAngle(now);
         const mx = cx + moonOrbitR * Math.cos(elongAngle);
         const my = cy + moonOrbitR * Math.sin(elongAngle);
-        ctx.save();
-        ctx.globalAlpha = isMoonAbove ? 1.0 : 0.32;
-        drawMoonPhase(ctx, mx, my, moonR, moonIllum.fraction, moonIllum.phase);
-        ctx.restore();
+        drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
       }
 
       // Small Earth at Center
@@ -1264,7 +1130,7 @@
       // Update Header Info
       const speedSelect = document.getElementById("speedSelect");
       const speedTag = speedSelect.value !== "1" ? ` [${speedSelect.options[speedSelect.selectedIndex].text}]` : "";
-      const moonState = isMoonAbove ? "Above Horizon" : "Below Horizon";
+      const moonState = moonPos.altitude > 0 ? "Above Horizon" : "Below Horizon";
 
       document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}${speedTag}`;
       document.getElementById("titleSub").innerHTML =
