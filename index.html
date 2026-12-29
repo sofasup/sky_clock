@@ -20,75 +20,18 @@
       min-height: 100vh;
       padding: 14px;
     }
-    .top-bar {
+    .header-bar {
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      width: 100%;
-      max-width: 960px;
-      margin-bottom: 8px;
+      align-items: center;
       justify-content: center;
-    }
-    .top-bar input {
-      flex: 2;
-      min-width: 200px;
-      padding: 9px 13px;
-      border-radius: 8px;
-      border: 1px solid #374151;
-      background-color: #1f2937;
-      color: #fbbf24;
-      font-size: 14.5px;
-      outline: none;
-    }
-    .top-bar input:focus {
-      border-color: #fbbf24;
-    }
-    .top-bar select {
-      flex: 1.3;
-      min-width: 185px;
-      padding: 9px 11px;
-      border-radius: 8px;
-      border: 1px solid #374151;
-      background-color: #1f2937;
-      color: #e2e8f0;
-      font-size: 13.5px;
-      outline: none;
-      cursor: pointer;
-    }
-    .top-bar select:focus {
-      border-color: #fbbf24;
-    }
-    .top-bar button {
-      padding: 9px 13px;
-      border-radius: 8px;
-      border: 1px solid #374151;
-      background-color: #2563eb;
-      color: white;
-      font-weight: 600;
-      font-size: 13.5px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .top-bar button:hover {
-      background-color: #1d4ed8;
-    }
-    .top-bar button.secondary {
-      background-color: #1f2937;
-      color: #93c5fd;
-    }
-    .top-bar button.secondary:hover {
-      background-color: #374151;
-    }
-    .status {
-      font-size: 13px;
-      min-height: 18px;
-      margin-bottom: 4px;
-      color: #93c5fd;
-      text-align: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 820px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
     }
     .header-info {
       text-align: center;
-      margin-bottom: 6px;
     }
     .header-info h1 {
       font-size: 18px;
@@ -100,6 +43,91 @@
       color: #cbd5e1;
       line-height: 1.45;
     }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background-color: #1f2937;
+      color: #e2e8f0;
+      font-weight: 600;
+      font-size: 13.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background-color: #374151;
+    }
+    .btn.primary {
+      background-color: #2563eb;
+      color: white;
+    }
+    .btn.primary:hover {
+      background-color: #1d4ed8;
+    }
+    .btn.done {
+      background-color: #16a34a;
+      color: white;
+      border-color: #15803d;
+    }
+    .btn.done:hover {
+      background-color: #15803d;
+    }
+    .settings-panel {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      width: 100%;
+      max-width: 720px;
+      background-color: #111827;
+      border: 1px solid #4b5563;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+    .settings-panel.open {
+      display: flex;
+    }
+    .settings-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .settings-row label {
+      min-width: 110px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #93c5fd;
+    }
+    .settings-row input,
+    .settings-row select {
+      flex: 1;
+      min-width: 180px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background-color: #1f2937;
+      color: #f8fafc;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .settings-row input {
+      color: #fbbf24;
+    }
+    .settings-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: 1px solid #1f2937;
+    }
+    .status {
+      font-size: 13px;
+      color: #93c5fd;
+    }
     canvas {
       width: 100%;
       max-width: 680px;
@@ -110,35 +138,77 @@
   </style>
 </head>
 <body>
-  <div class="top-bar">
-    <input
-      id="cityInput"
-      list="citySuggestions"
-      type="text"
-      value="Richardson, TX"
-      placeholder="City, ZIP, or lat, lon"
-    />
-    <datalist id="citySuggestions"></datalist>
-    <button id="searchBtn">Update</button>
-    <button id="autoLocBtn" class="secondary" title="Detect location from IP">Auto-Detect</button>
-    <button id="gpsBtn" class="secondary" title="Use device GPS">GPS</button>
-    <select id="tickModeSelect" title="Perimeter Tick Mode">
-      <option value="standard">Ticks: Standard 24h</option>
-      <option value="seasonal_plain" selected>Ticks: 1/12 Day &amp; Night</option>
-      <option value="seasonal_arabic">Ticks: 1/12 Day &amp; Night (Arabic)</option>
-      <option value="seasonal_time">Ticks: 1/12 Day &amp; Night (AM/PM)</option>
-    </select>
-    <select id="starModeSelect" title="Night Sky Starscape Mode">
-      <option value="off">Stars: Off</option>
-      <option value="transit">Stars: Meridian Transit (Opt 1)</option>
-      <option value="live" selected>Stars: Live Night Sky (Opt 3)</option>
-    </select>
+  <div class="header-bar">
+    <div class="header-info">
+      <h1 id="titleMain">Astronomical Prayer Clock — Richardson, TX</h1>
+      <p id="titleSub"></p>
+    </div>
+    <button id="openSettingsBtn" class="btn">Settings</button>
   </div>
-  <div id="status" class="status"></div>
-  <div class="header-info">
-    <h1 id="titleMain">Astronomical Prayer Clock — Richardson, TX</h1>
-    <p id="titleSub"></p>
+
+  <div id="settingsPanel" class="settings-panel">
+    <div class="settings-row">
+      <label for="cityInput">Location:</label>
+      <input
+        id="cityInput"
+        list="citySuggestions"
+        type="text"
+        value="Richardson, TX"
+        placeholder="City, ZIP, or lat, lon"
+      />
+      <datalist id="citySuggestions"></datalist>
+      <button id="searchBtn" class="btn primary">Update</button>
+      <button id="autoLocBtn" class="btn">Auto-Detect</button>
+      <button id="gpsBtn" class="btn">GPS</button>
+    </div>
+
+    <div class="settings-row">
+      <label for="tickModeSelect">Perimeter Ticks:</label>
+      <select id="tickModeSelect">
+        <option value="standard">Standard 24h</option>
+        <option value="seasonal_plain" selected>1/12 Day &amp; Night</option>
+        <option value="seasonal_arabic">1/12 Day &amp; Night (Arabic)</option>
+        <option value="seasonal_time">1/12 Day &amp; Night (AM/PM)</option>
+      </select>
+    </div>
+
+    <div class="settings-row">
+      <label for="moonModeSelect">Moon Display:</label>
+      <select id="moonModeSelect">
+        <option value="clock_time" selected>Clock Time (Only Above Horizon)</option>
+        <option value="elongation">Celestial Angle (Sun-Moon Elongation)</option>
+      </select>
+    </div>
+
+    <div class="settings-row">
+      <label for="starModeSelect">Night Sky Stars:</label>
+      <select id="starModeSelect">
+        <option value="off">Off</option>
+        <option value="transit">Meridian Transit Strip (Opt 1)</option>
+        <option value="live" selected>Live Night Sky (Opt 3)</option>
+      </select>
+    </div>
+
+    <div class="settings-row">
+      <label for="speedSelect">Time Speed:</label>
+      <select id="speedSelect">
+        <option value="1" selected>1x (Live)</option>
+        <option value="0">Pause</option>
+        <option value="60">1 min / sec</option>
+        <option value="3600">1 hr / sec</option>
+        <option value="21600">6 hrs / sec</option>
+        <option value="86400">1 day / sec</option>
+        <option value="604800">7 days / sec</option>
+      </select>
+      <button id="resetLiveBtn" class="btn">Reset to Live</button>
+    </div>
+
+    <div class="settings-footer">
+      <span id="status" class="status"></span>
+      <button id="closeSettingsBtn" class="btn done">Done</button>
+    </div>
   </div>
+
   <canvas id="clockCanvas" width="900" height="900"></canvas>
 
   <script>
@@ -389,7 +459,15 @@
         const H = siderealTime(d, lw) - c.ra;
         let h = altitude(H, phi, c.dec);
         h = h + rad * 0.017 / Math.tan(h + rad * 10.26 / (h + rad * 5.10));
-        return { azimuth: azimuth(H, phi, c.dec), altitude: h, hourAngle: H };
+        return { azimuth: azimuth(H, phi, c.dec), altitude: h, hourAngle: H, ra: c.ra };
+      }
+
+      function getMoonElongationAngle(date) {
+        const d = toDays(date);
+        const s = sunCoords(d);
+        const m = moonCoords(d);
+        // Angular offset of Moon relative to Sun in Right Ascension
+        return m.ra - s.ra;
       }
 
       function getMoonIllumination(date) {
@@ -406,57 +484,6 @@
         return {
           fraction: (1 + Math.cos(inc)) / 2,
           phase: 0.5 + 0.5 * inc * (angle < 0 ? -1 : 1) / PI,
-        };
-      }
-
-      function hoursLater(date, h) {
-        return new Date(date.valueOf() + (h * dayMs) / 24);
-      }
-
-      function getMoonTimes(date, lat, lon) {
-        const t = new Date(date);
-        t.setUTCHours(0, 0, 0, 0);
-        const hc = 0.133 * rad;
-        let h0 = getMoonPosition(t, lat, lon).altitude - hc;
-        let rise = null;
-        let set = null;
-
-        for (let i = 1; i <= 24; i += 2) {
-          const h1 = getMoonPosition(hoursLater(t, i), lat, lon).altitude - hc;
-          const h2 = getMoonPosition(hoursLater(t, i + 1), lat, lon).altitude - hc;
-          const a = (h0 + h2) / 2 - h1;
-          const b = (h2 - h0) / 2;
-          const xe = -b / (2 * a);
-          const ye = (a * xe + b) * xe + h1;
-          const d = b * b - 4 * a * h1;
-          let roots = 0;
-          let x1 = 0;
-          let x2 = 0;
-
-          if (d >= 0) {
-            const dx = Math.sqrt(d) / (Math.abs(a) * 2);
-            x1 = xe - dx;
-            x2 = xe + dx;
-            if (Math.abs(x1) <= 1) roots++;
-            if (Math.abs(x2) <= 1) roots++;
-            if (x1 < -1) x1 = x2;
-          }
-
-          if (roots === 1) {
-            if (h0 < 0) rise = i + x1;
-            else set = i + x1;
-          } else if (roots === 2) {
-            rise = i + (ye < 0 ? x2 : x1);
-            set = i + (ye < 0 ? x1 : x2);
-          }
-
-          if (rise && set) break;
-          h0 = h2;
-        }
-
-        return {
-          rise: rise ? hoursLater(t, rise) : null,
-          set: set ? hoursLater(t, set) : null,
         };
       }
 
@@ -489,14 +516,32 @@
         getSunPosition,
         getSunTimes,
         getMoonPosition,
+        getMoonElongationAngle,
         getMoonIllumination,
-        getMoonTimes,
         getStarHorizontal,
         getStarTransitDate,
       };
     })();
 
     let currentLoc = OFFLINE_CITIES[0];
+
+    // Simulation clock state
+    let simTimeMs = Date.now();
+    let lastTickPerf = performance.now();
+
+    function getEffectiveNow() {
+      const speedMult = parseFloat(document.getElementById("speedSelect").value);
+      const nowPerf = performance.now();
+      const dtMs = nowPerf - lastTickPerf;
+      lastTickPerf = nowPerf;
+
+      if (speedMult === 1) {
+        simTimeMs = Date.now();
+      } else if (speedMult > 0) {
+        simTimeMs += dtMs * speedMult;
+      }
+      return new Date(simTimeMs);
+    }
 
     function setStatus(msg, isError = false) {
       const statusEl = document.getElementById("status");
@@ -868,9 +913,10 @@
 
       ctx.clearRect(0, 0, W, H);
 
-      const now = new Date();
+      const now = getEffectiveNow();
       const { lat, lon, tz, name } = currentLoc;
       const tickMode = document.getElementById("tickModeSelect").value;
+      const moonMode = document.getElementById("moonModeSelect").value;
       const starMode = document.getElementById("starModeSelect").value;
       const isSeasonalMode = tickMode.startsWith("seasonal_");
       const hasInnerLabels = tickMode === "seasonal_arabic" || tickMode === "seasonal_time";
@@ -885,7 +931,6 @@
       const nextTimes = Astro.getSunTimes(nextMidday, lat, lon);
       const asrTime = computeAsrTime(times.solarNoon, lat, lon);
 
-      const moonTimes = Astro.getMoonTimes(refMidday, lat, lon);
       const moonPos = Astro.getMoonPosition(now, lat, lon);
       const moonIllum = Astro.getMoonIllumination(now);
 
@@ -939,27 +984,7 @@
         ctx.fillText(formatZonedTime(times.isha, tz), lx, ly + 9);
       }
 
-      const moonOrbitR = R * 0.46;
-      if (moonTimes.rise && moonTimes.set) {
-        const riseAngle = dateToCanvasAngle(moonTimes.rise, tz);
-        const setAngle = dateToCanvasAngle(moonTimes.set, tz);
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, moonOrbitR, riseAngle, setAngle, false);
-        ctx.strokeStyle = "rgba(203, 213, 225, 0.7)";
-        ctx.lineWidth = 2.2;
-        ctx.setLineDash([7, 6]);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (moonPos.altitude > 0) {
-        const liveMoonAngle = -Math.PI / 2 + moonPos.hourAngle;
-        const mx = cx + moonOrbitR * Math.cos(liveMoonAngle);
-        const my = cy + moonOrbitR * Math.sin(liveMoonAngle);
-        drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
-      }
-
+      // Outer Rim & Perimeter Tick Marks
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.strokeStyle = "#e5e7eb";
@@ -1036,6 +1061,7 @@
         }
       }
 
+      // Sun Hand & Sun Icon
       const isSunVisible = times.fajr && times.isha && now >= times.fajr && now <= times.isha;
       const sunOrbitR = hasInnerLabels ? R * 0.72 : R * 0.85;
       const handLen = isSunVisible ? sunOrbitR : (hasInnerLabels ? R * 0.77 : R * 0.94);
@@ -1066,6 +1092,24 @@
         ctx.stroke();
       }
 
+      // Moon Icon (no dashed arc; two selectable modes)
+      const moonOrbitR = R * 0.46;
+      if (moonMode === "clock_time") {
+        // Option A: Aligned with current clock time, visible ONLY while above horizon
+        if (moonPos.altitude > 0) {
+          const mx = cx + moonOrbitR * Math.cos(sunAngle);
+          const my = cy + moonOrbitR * Math.sin(sunAngle);
+          drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
+        }
+      } else if (moonMode === "elongation") {
+        // Option B: Offset from Sun hand by true Sun-Moon celestial elongation
+        const elongAngle = sunAngle + Astro.getMoonElongationAngle(now);
+        const mx = cx + moonOrbitR * Math.cos(elongAngle);
+        const my = cy + moonOrbitR * Math.sin(elongAngle);
+        drawMoonPhase(ctx, mx, my, R * 0.055, moonIllum.fraction, moonIllum.phase);
+      }
+
+      // Small Earth at Center
       const earthR = R * 0.042;
       ctx.beginPath();
       ctx.arc(cx, cy, earthR, 0, Math.PI * 2);
@@ -1083,29 +1127,57 @@
       ctx.ellipse(cx + earthR * 0.32, cy + earthR * 0.25, earthR * 0.32, earthR * 0.2, -0.3, 0, Math.PI * 2);
       ctx.fill();
 
+      // Update Header Info
+      const speedSelect = document.getElementById("speedSelect");
+      const speedTag = speedSelect.value !== "1" ? ` [${speedSelect.options[speedSelect.selectedIndex].text}]` : "";
       const moonState = moonPos.altitude > 0 ? "Above Horizon" : "Below Horizon";
-      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}`;
+
+      document.getElementById("titleMain").textContent = `Astronomical Prayer Clock — ${name}${speedTag}`;
       document.getElementById("titleSub").innerHTML =
         `${formatZonedDate(now, tz)} | Local Time: ${formatZonedTime(now, tz)} | Moon: ${Math.round(moonIllum.fraction * 100)}% (${moonState})${subtitleExtra}`;
     }
 
+    // Settings panel toggle
+    const settingsPanel = document.getElementById("settingsPanel");
+    document.getElementById("openSettingsBtn").addEventListener("click", () => {
+      settingsPanel.classList.add("open");
+    });
+    document.getElementById("closeSettingsBtn").addEventListener("click", () => {
+      settingsPanel.classList.remove("open");
+    });
+
+    // Location & Mode listeners
     document.getElementById("searchBtn").addEventListener("click", () => {
       lookupLocation(document.getElementById("cityInput").value);
     });
     document.getElementById("cityInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter") lookupLocation(e.target.value);
     });
-    document.getElementById("cityInput").addEventListener("change", (e) => {
-      lookupLocation(e.target.value);
-    });
     document.getElementById("autoLocBtn").addEventListener("click", () => detectLocationByIP(false));
     document.getElementById("gpsBtn").addEventListener("click", useDeviceGPS);
     document.getElementById("tickModeSelect").addEventListener("change", drawClock);
+    document.getElementById("moonModeSelect").addEventListener("change", drawClock);
     document.getElementById("starModeSelect").addEventListener("change", drawClock);
 
-    drawClock();
+    // Speed-up loop management
+    let timerId = null;
+    function updateTimerCadence() {
+      if (timerId) clearInterval(timerId);
+      const isFast = document.getElementById("speedSelect").value !== "1";
+      lastTickPerf = performance.now();
+      timerId = setInterval(drawClock, isFast ? 80 : 15000);
+      drawClock();
+    }
+
+    document.getElementById("speedSelect").addEventListener("change", updateTimerCadence);
+    document.getElementById("resetLiveBtn").addEventListener("click", () => {
+      document.getElementById("speedSelect").value = "1";
+      simTimeMs = Date.now();
+      updateTimerCadence();
+    });
+
+    updateTimerCadence();
     detectLocationByIP(true);
-    setInterval(drawClock, 15000);
   </script>
 </body>
 </html>
