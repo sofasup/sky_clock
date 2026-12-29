@@ -358,29 +358,23 @@
       statusEl.textContent = "Looking up location...";
 
       try {
-        const geoRes = await fetch(
-          `https://openstreetmap.org{encodeURIComponent(clean)}&format=json&limit=1`
+        // Open-Meteo Geocoding API supports browser CORS natively and includes IANA timezone
+        const res = await fetch(
+          `https://open-meteo.com{encodeURIComponent(clean)}&count=1&language=en&format=json`
         );
-        const geoData = await geoRes.json();
-        if (!geoData || geoData.length === 0) {
+        if (!res.ok) {
+          throw new Error(`Geocoding service returned HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (!data.results || data.results.length === 0) {
           throw new Error(`Location not found: "${clean}"`);
         }
 
-        const lat = parseFloat(geoData[0].lat);
-        const lon = parseFloat(geoData[0].lon);
-        const name = geoData[0].display_name.split(",")[0];
-
-        let tz = "UTC";
-        try {
-          const tzRes = await fetch(
-            `https://timeapi.io{lat}&longitude=${lon}`
-          );
-          const tzData = await tzRes.json();
-          if (tzData && tzData.timeZone) tz = tzData.timeZone;
-        } catch (_) {
-          const offsetHours = Math.round(lon / 15);
-          tz = offsetHours === 0 ? "UTC" : `Etc/GMT${offsetHours > 0 ? "-" + offsetHours : "+" + Math.abs(offsetHours)}`;
-        }
+        const place = data.results[0];
+        const lat = place.latitude;
+        const lon = place.longitude;
+        const tz = place.timezone || "UTC";
+        const name = place.admin1 ? `${place.name}, ${place.admin1}` : place.name;
 
         currentLoc = { name, lat, lon, tz };
         PRESETS[key] = currentLoc;
@@ -391,6 +385,7 @@
         statusEl.textContent = err.message;
       }
     }
+
 
     function getZonedParts(date, timeZone) {
       const fmt = new Intl.DateTimeFormat("en-US", {
