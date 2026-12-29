@@ -951,33 +951,64 @@
       ctx.restore();
     }
 
-    function drawMoonPhase(ctx, x, y, radius, fraction, phase) {
+    function drawMoonPhase(ctx, x, y, radius, fraction, phase, isDaytime = false, sunAngle = 0) {
       ctx.save();
+      ctx.translate(x, y);
 
-      // Build only the illuminated lunar phase shape (no dark shadow circle or aura)
+      // Orient the lit limb toward the Sun's direction on the dial
+      ctx.rotate(sunAngle + Math.PI);
+
+      // 1. Base disc: translucent during daytime (sky shows through unlit side), dark slate at night
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fillStyle = isDaytime ? "rgba(30, 41, 59, 0.14)" : "#162033";
+      ctx.fill();
+
+      // 2. Clip to the illuminated lunar phase shape
       const isWaxing = phase <= 0.5;
       const steps = 80;
+      ctx.save();
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
         const theta = -Math.PI / 2 + (i / steps) * Math.PI;
-        const px = x + (isWaxing ? 1 : -1) * radius * Math.cos(theta);
-        const py = y + radius * Math.sin(theta);
+        const px = (isWaxing ? 1 : -1) * radius * Math.cos(theta);
+        const py = radius * Math.sin(theta);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       const k = 1.0 - 2.0 * fraction;
       for (let i = steps; i >= 0; i--) {
         const theta = -Math.PI / 2 + (i / steps) * Math.PI;
-        const px = x + (isWaxing ? 1 : -1) * (radius * k) * Math.cos(theta);
-        const py = y + radius * Math.sin(theta);
+        const px = (isWaxing ? 1 : -1) * (radius * k) * Math.cos(theta);
+        const py = radius * Math.sin(theta);
         ctx.lineTo(px, py);
       }
       ctx.closePath();
+      ctx.clip();
 
+      // Bright pearl-white illuminated surface
       ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+      // Subtle lunar maria ("Man in the Moon" patches) so it stands out on pale Sunrise/Dhuhr wedges
+      ctx.fillStyle = "rgba(148, 163, 184, 0.34)";
+      ctx.beginPath();
+      ctx.ellipse(-radius * 0.22, -radius * 0.25, radius * 0.32, radius * 0.22, -0.3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(radius * 0.18, -radius * 0.12, radius * 0.24, radius * 0.28, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(-radius * 0.05, radius * 0.28, radius * 0.28, radius * 0.16, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // 3. Crisp slate outline around the Moon so it never blends into pale wedges
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.lineWidth = 1.8;
-      ctx.strokeStyle = "#334155";
+      ctx.strokeStyle = isDaytime ? "#334155" : "#cbd5e1";
       ctx.stroke();
 
       ctx.restore();
