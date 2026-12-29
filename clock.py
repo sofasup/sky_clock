@@ -71,6 +71,16 @@ TICK_MODES = [
     ("standard", "Standard 24h"),
 ]
 
+SPEED_PRESETS = [
+    ("1x (Live)", 1.0),
+    ("Pause", 0.0),
+    ("1 min / sec", 60.0),
+    ("1 hr / sec", 3600.0),
+    ("6 hrs / sec", 21600.0),
+    ("1 day / sec", 86400.0),
+    ("7 days / sec", 604800.0),
+]
+
 # Classical Arabic Seasonal Hours (Al-Tha'alibi, Fiqh al-Lughah)
 DAY_HOURS_ARABIC = [
     ("الشُّرُوق", "Al-Shuruq"), ("البُكُور", "Al-Bukur"),
@@ -323,7 +333,7 @@ def get_effective_offset_hours(unix_sec, loc):
     dt = datetime.datetime.fromtimestamp(unix_sec, tz=datetime.timezone.utc)
     y, m, d = dt.year, dt.month, dt.day
     if dst == "US":
-        march1_wd = datetime.date(y, 3, 1).weekday()  # Mon=0..Sun=6
+        march1_wd = datetime.date(y, 3, 1).weekday()
         dst_start = 14 - ((march1_wd + 1) % 7)
         nov1_wd = datetime.date(y, 11, 1).weekday()
         dst_end = 7 - ((nov1_wd + 1) % 7)
@@ -433,13 +443,12 @@ def draw_filled_wedge(surf, cx, cy, r, start_angle, end_angle, color):
     if span < 0.002:
         return
 
-    steps = max(8, int(span * 40))
+    steps = max(6, int(span * 18))
     pts = [(cx, cy)]
     for i in range(steps + 1):
         a = start_angle + (span * i) / steps
         pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    pygame.gfxdraw.filled_polygon(surf, pts, color)
-    pygame.gfxdraw.aapolygon(surf, pts, color)
+    pygame.draw.polygon(surf, color, pts)
 
 
 def draw_dashed_arc(surf, cx, cy, r, start_angle, end_angle, color, width=2):
@@ -484,7 +493,6 @@ def draw_moon_icon(surf, x, y, radius, fraction, phase):
 
 
 def shape_arabic_visual(text):
-    """Basic fallback shaping if arabic_reshaper isn't installed; keeps text intact."""
     try:
         import arabic_reshaper
         from bidi.algorithm import get_display
@@ -522,10 +530,10 @@ class PrayerClockApp:
     def __init__(self):
         pygame.init()
         info = pygame.display.Info()
-        self.screen_w = info.current_w or 1280
-        self.screen_h = info.current_h or 720
+        self.screen_w = 1280
+        self.screen_h = 720
         self.screen = pygame.display.set_mode(
-            (self.screen_w, self.screen_h), pygame.FULLSCREEN
+            (1280, 720), pygame.NOFRAME
         )
         pygame.display.set_caption("Astronomical Prayer Clock")
 
@@ -537,17 +545,22 @@ class PrayerClockApp:
         self.status_msg = ""
         self.buttons = []
 
-        # Reusable off-screen square surface for clean 0/90/180/270 rotation
+        # Simulation / Speed-up state (always starts at 1x Live on boot)
+        self.speed_idx = 0
+        self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
+        self.last_loop_mono = time.monotonic()
+
         self.dial_size = min(self.screen_w, self.screen_h)
         self.dial_surface = pygame.Surface((self.dial_size, self.dial_size))
 
-        # Load fonts
-        self.font_title = pygame.font.SysFont("dejavusans", 20, bold=True)
-        self.font_sub = pygame.font.SysFont("dejavusans", 14)
-        self.font_prayer = pygame.font.SysFont("dejavusans", 13, bold=True)
-        self.font_tick_time = pygame.font.SysFont("dejavusans", 10, bold=True)
-        self.font_ui = pygame.font.SysFont("dejavusans", 15, bold=True)
-        self.font_ui_sm = pygame.font.SysFont("dejavusans", 13)
+        reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        bld = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        self.font_title = pygame.font.Font(bld, 20)
+        self.font_sub = pygame.font.Font(reg, 14)
+        self.font_prayer = pygame.font.Font(bld, 13)
+        self.font_tick_time = pygame.font.Font(bld, 10)
+        self.font_ui = pygame.font.Font(bld, 15)
+        self.font_ui_sm = pygame.font.Font(reg, 13)
 
         arabic_path = "/usr/share/fonts/truetype/arabeyes/ae_AlArabiya.ttf"
         if os.path.exists(arabic_path):
@@ -565,7 +578,7 @@ class PrayerClockApp:
         return CITIES[idx]
 
     def effective_now(self):
-        return time.time() + float(self.cfg.get("time_offset_sec", 0.0))
+        return self.sim_time_sec
 
     def get_astro_for_day(self, now_sec, loc, offset_hours):
         dt = shifted_dt(now_sec, offset_hours)
@@ -620,7 +633,7 @@ class PrayerClockApp:
         has_inner_labels = tick_mode in ("seasonal_arabic", "seasonal_time")
 
         # 1. Night background circle
-        pygame.gfxdraw.filled_circle(surf, cx, cy, R, NIGHT_COLOR)
+        pygame.draw.circle(surf, NIGHT_COLOR, (cx, cy), R)
 
         # 2. Prayer sky wedges
         def draw_prayer_wedge(t1, t2, color, name):
@@ -676,8 +689,7 @@ class PrayerClockApp:
             )
 
         # 4. Outer Rim & Tick Marks
-        pygame.gfxdraw.aacircle(surf, cx, cy, R, RIM_COLOR)
-        pygame.gfxdraw.aacircle(surf, cx, cy, R - 1, RIM_COLOR)
+        pygame.draw.circle(surf, RIM_COLOR, (cx, cy), R, 2)
 
         def draw_tick(angle, major, color):
             ir = R * (0.942 if major else 0.964)
@@ -772,8 +784,10 @@ class PrayerClockApp:
         )
 
         # 7. Header Title & Date/Moon Readout
+        speed_label, speed_mult = SPEED_PRESETS[self.speed_idx]
+        speed_tag = f"  [{speed_label}]" if speed_mult != 1.0 else ""
         title_surf = self.font_title.render(
-            f"Astronomical Prayer Clock — {loc['name']}", True, WHITE
+            f"Astronomical Prayer Clock — {loc['name']}{speed_tag}", True, WHITE
         )
         sub_surf = self.font_sub.render(
             f"{format_date_str(now_sec, offset_hours)} | {format_time_ampm(now_sec, offset_hours)} | Moon: {round(moon_frac * 100)}%{subtitle_extra}",
@@ -792,7 +806,7 @@ class PrayerClockApp:
 
     def draw_settings_overlay(self):
         self.buttons = []
-        pw, ph = min(640, self.screen_w - 40), min(520, self.screen_h - 40)
+        pw, ph = min(650, self.screen_w - 40), min(575, self.screen_h - 30)
         px = (self.screen_w - pw) // 2
         py = (self.screen_h - ph) // 2
 
@@ -802,12 +816,13 @@ class PrayerClockApp:
 
         loc = self.active_location()
         tick_label = TICK_MODES[self.cfg.get("tick_mode_idx", 0) % len(TICK_MODES)][1]
+        speed_label = SPEED_PRESETS[self.speed_idx][0]
 
         header = self.font_title.render("Clock Settings (Auto-closes in 60s)", True, GOLD)
         self.screen.blit(header, (px + 20, py + 16))
 
-        y = py + 58
-        row_h = 54
+        y = py + 56
+        row_h = 52
 
         # Row 1: Location cycle + Wi-Fi auto-detect
         lbl1 = self.font_ui.render(f"Location: {loc['name']}", True, WHITE)
@@ -829,14 +844,27 @@ class PrayerClockApp:
         self.add_btn(pygame.Rect(px + pw - 180, y, 160, 38), "Change Mode", self.cycle_tick_mode)
         y += row_h
 
-        # Row 3: Screen Orientation (0, 90, 180, 270)
+        # Row 3: Time Speed-Up Testing Controls
+        lbl_spd = self.font_ui.render(f"Time Speed: {speed_label}", True, WHITE)
+        self.screen.blit(lbl_spd, (px + 20, y + 10))
+        self.add_btn(pygame.Rect(px + pw - 295, y, 65, 38), "< Slower", lambda: self.cycle_speed(-1))
+        self.add_btn(pygame.Rect(px + pw - 224, y, 65, 38), "Faster >", lambda: self.cycle_speed(1))
+        self.add_btn(
+            pygame.Rect(px + pw - 150, y, 130, 38),
+            "Reset to Now",
+            self.reset_to_now,
+            bg=(180, 83, 9),
+        )
+        y += row_h
+
+        # Row 4: Screen Orientation (0, 90, 180, 270)
         rot = self.cfg.get("rotation", 0)
         lbl3 = self.font_ui.render(f"Orientation: {rot}°", True, WHITE)
         self.screen.blit(lbl3, (px + 20, y + 10))
         self.add_btn(pygame.Rect(px + pw - 180, y, 160, 38), "Rotate +90°", self.rotate_90)
         y += row_h
 
-        # Row 4: X / Y Position Offset
+        # Row 5: X / Y Position Offset
         ox, oy = self.cfg.get("offset_x", 0), self.cfg.get("offset_y", 0)
         lbl4 = self.font_ui.render(f"Position X: {ox}px  Y: {oy}px", True, WHITE)
         self.screen.blit(lbl4, (px + 20, y + 10))
@@ -847,7 +875,7 @@ class PrayerClockApp:
         self.add_btn(pygame.Rect(px + pw - 44, y, 28, 38), "0", self.reset_pos)
         y += row_h
 
-        # Row 5: Offline Date & Time Adjuster (for rooms without Wi-Fi/RTC)
+        # Row 6: Offline Date & Time Adjuster
         now_sec = self.effective_now()
         off_h = get_effective_offset_hours(now_sec, loc)
         cur_str = f"{format_date_str(now_sec, off_h)} {format_time_ampm(now_sec, off_h)}"
@@ -859,7 +887,7 @@ class PrayerClockApp:
         self.add_btn(pygame.Rect(px + pw - 72, y, 52, 38), "+1 Hr", lambda: self.adjust_time(3600))
         y += row_h
 
-        # Row 6: Minute fine-tuning + Save & Close
+        # Row 7: Minute fine-tuning + Save & Close
         self.add_btn(pygame.Rect(px + 20, y, 72, 38), "-10 Min", lambda: self.adjust_time(-600))
         self.add_btn(pygame.Rect(px + 98, y, 72, 38), "+10 Min", lambda: self.adjust_time(600))
         self.add_btn(pygame.Rect(px + 176, y, 68, 38), "-1 Min", lambda: self.adjust_time(-60))
@@ -873,14 +901,11 @@ class PrayerClockApp:
 
         if self.status_msg:
             st = self.font_ui_sm.render(self.status_msg, True, (147, 197, 253))
-            self.screen.blit(st, (px + 20, py + ph - 30))
+            self.screen.blit(st, (px + 20, py + ph - 28))
 
     def cycle_city(self, delta):
         idx = self.cfg.get("city_idx", 0)
-        if idx < 0:
-            idx = 0
-        else:
-            idx = (idx + delta) % len(CITIES)
+        idx = 0 if idx < 0 else (idx + delta) % len(CITIES)
         self.cfg["city_idx"] = idx
         self.cached_day_key = ""
         self.status_msg = ""
@@ -901,7 +926,18 @@ class PrayerClockApp:
             self.status_msg = f"Offline / Lookup failed: {exc}"
 
     def cycle_tick_mode(self):
+        self._last_dial_draw = 0.0
         self.cfg["tick_mode_idx"] = (self.cfg.get("tick_mode_idx", 0) + 1) % len(TICK_MODES)
+        save_settings(self.cfg)
+
+    def cycle_speed(self, delta):
+        self.speed_idx = (self.speed_idx + delta) % len(SPEED_PRESETS)
+
+    def reset_to_now(self):
+        self.speed_idx = 0
+        self.cfg["time_offset_sec"] = 0.0
+        self.sim_time_sec = time.time()
+        self.cached_day_key = ""
         save_settings(self.cfg)
 
     def rotate_90(self):
@@ -919,7 +955,8 @@ class PrayerClockApp:
         save_settings(self.cfg)
 
     def adjust_time(self, delta_sec):
-        self.cfg["time_offset_sec"] = float(self.cfg.get("time_offset_sec", 0.0)) + delta_sec
+        self.sim_time_sec += delta_sec
+        self.cfg["time_offset_sec"] = self.sim_time_sec - time.time()
         self.cached_day_key = ""
         save_settings(self.cfg)
 
@@ -930,7 +967,15 @@ class PrayerClockApp:
 
     def draw_frame(self):
         self.screen.fill(BG_COLOR)
-        self.render_clock_surface()
+        now_m = time.monotonic()
+        if (
+            self.speed_idx != 0
+            or not hasattr(self, "_last_dial_draw")
+            or (now_m - self._last_dial_draw) >= 15.0
+            or self.cached_day_key == ""
+        ):
+            self.render_clock_surface()
+            self._last_dial_draw = now_m
 
         rot = self.cfg.get("rotation", 0)
         if rot in (90, 180, 270):
@@ -955,6 +1000,14 @@ class PrayerClockApp:
 
         while running:
             now_mono = time.monotonic()
+            dt_real = now_mono - self.last_loop_mono
+            self.last_loop_mono = now_mono
+
+            speed_mult = SPEED_PRESETS[self.speed_idx][1]
+            if speed_mult == 1.0:
+                self.sim_time_sec = time.time() + float(self.cfg.get("time_offset_sec", 0.0))
+            elif speed_mult > 0.0:
+                self.sim_time_sec += dt_real * speed_mult
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -978,7 +1031,6 @@ class PrayerClockApp:
                                 cb()
                                 break
                     else:
-                        # Detect double-click within 450ms and 35px radius
                         dt_click = now_mono - self.last_click_time
                         dist_sq = (pos[0] - self.last_click_pos[0]) ** 2 + (
                             pos[1] - self.last_click_pos[1]
@@ -990,19 +1042,18 @@ class PrayerClockApp:
                             self.last_click_time = now_mono
                             self.last_click_pos = pos
 
-            # Auto-close settings after 60 seconds of mouse inactivity
             if self.settings_open and (now_mono - self.last_mouse_activity) >= 60.0:
                 self.close_settings()
 
-            # Auto-hide mouse cursor after 4 seconds of inactivity when settings are closed
             if not self.settings_open and (now_mono - self.last_mouse_activity) >= 4.0:
                 pygame.mouse.set_visible(False)
 
             self.draw_frame()
             pygame.display.flip()
 
-            # Low CPU idle pacing: 10 FPS when settings open, 1 FPS during normal clock view
-            clock.tick(10 if self.settings_open else 1)
+            # 12 FPS when fast-forwarding or settings open; 1 FPS when idle at 1x Live
+            target_fps = 12 if (self.settings_open or speed_mult != 1.0) else 1
+            clock.tick(target_fps)
 
         pygame.quit()
 
