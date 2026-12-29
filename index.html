@@ -942,7 +942,9 @@
     }
 
     function drawPrayerLabel(ctx, cx, cy, R, angle, title, timeStr) {
-      const labelR = R + 52;
+      // Pull labels slightly closer at top/bottom (e.g. Dhuhr) so the two-line stack sits evenly around the rim
+      const verticalFactor = Math.abs(Math.sin(angle));
+      const labelR = R + 56 - verticalFactor * 16;
       const lx = cx + labelR * Math.cos(angle);
       const ly = cy + labelR * Math.sin(angle);
 
@@ -951,11 +953,11 @@
       ctx.textBaseline = "middle";
 
       ctx.font = "bold 24px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(title, lx, ly - 11);
+      ctx.fillText(title, lx, ly - 14);
 
       ctx.font = "600 20px -apple-system, BlinkMacSystemFont, sans-serif";
       ctx.fillStyle = "#e2e8f0";
-      ctx.fillText(timeStr, lx, ly + 11);
+      ctx.fillText(timeStr, lx, ly + 14);
     }
 
     function drawClock() {
