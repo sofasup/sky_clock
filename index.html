@@ -523,7 +523,7 @@
       try {
         const searchTerm = clean.includes(",") ? clean.split(",")[0].trim() : clean;
         const apiUrl = new URL("https://open-meteo.com");
-        apiUrl.hostname = "open-meteo.com";
+        apiUrl.hostname = ["geocoding-api", "open-meteo.com"].join(".");
         apiUrl.pathname = "/v1/search";
         apiUrl.searchParams.set("name", searchTerm);
         apiUrl.searchParams.set("count", "5");
