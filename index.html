@@ -1185,8 +1185,7 @@
       document.getElementById("headerTime").textContent = `${formatZonedTime(now, tz)}${speedTag}`;
       document.getElementById("headerDates").textContent =
         `${formatHijriDate(now, tz)} | ${formatGregorianDate(now, tz)}`;
-      document.getElementById("headerLoc").textContent =
-        `${name} · Moon: ${Math.round(moonIllum.fraction * 100)}% (${moonState})${subtitleExtra}`;
+      document.getElementById("headerLoc").textContent = name;
     }
 
     // Settings panel toggle
